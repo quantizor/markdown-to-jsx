@@ -2315,6 +2315,13 @@ describe('regression #881 - trailing text after a nested HTML element', () => {
       tail"
     `)
   })
+
+  it('regression #927 - text after a closing tag is kept when the next line starts an HTML block', () => {
+    expect(compiler('<p>A</p>T\n<ul><li>x</li></ul>')).toMatchInlineSnapshot(`
+      "<p>A</p>T
+      <ul><li>x</li></ul>"
+    `)
+  })
 })
 
 describe('unique heading IDs (#857)', () => {

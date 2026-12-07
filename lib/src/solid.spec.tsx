@@ -2114,6 +2114,12 @@ describe('regression #881 - trailing text after a nested HTML element', () => {
     ).toMatchInlineSnapshot(`"<div><div><span>a</span></div> tail</div>"`)
   })
 
+  it('regression #927 - text after a closing tag is kept when the next line starts an HTML block', () => {
+    expect(
+      serialize(compiler('<p>A</p>T\n<ul><li>x</li></ul>'))
+    ).toMatchInlineSnapshot(`"<div><p>A</p>T <ul><li>x</li></ul></div>"`)
+  })
+
   it('never injects dangerous raw HTML attributes, because Solid injects verbatim blocks via innerHTML with no framework backstop and parser-level stripping is the only defense', () => {
     const dump = (s: string) => JSON.stringify(compiler(s))
     expect(dump('<div><img onerror=alert(1)></div>')).not.toContain('onerror')
