@@ -1849,6 +1849,14 @@ describe('arbitrary HTML', () => {
     )
   })
 
+  it('regression #927 - text after a closing tag is kept when the next line starts an HTML block', () => {
+    render(compiler('<p>A</p>T\n<ul><li>x</li></ul>'))
+
+    expect(root.innerHTML).toMatchInlineSnapshot(
+      `"<p>A</p>T <ul><li>x</li></ul>"`
+    )
+  })
+
   it('processes attributes within inline HTML', () => {
     render(compiler('<time data-foo="bar">Hello</time>'))
 
