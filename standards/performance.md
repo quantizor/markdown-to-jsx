@@ -15,14 +15,20 @@ Every string operation must complete in bounded linear time. The shapes that bre
 
 Emphasis parsing is the classic detonation site: `*`, `_`, `~~`, and `==` runs open and close in many combinations, and any matcher that tries every open/close pairing across N delimiters is super-linear in N. The linear form is the CommonMark delimiter stack. Push each delimiter run with its length and open/close potential, resolve in a single pass, mark consumed runs inactive.
 
-Regex is not itself the problem. On large inputs (650K+ characters) the native engine is compiled to machine code, and one well-formed linear regex can beat a hand-written charCodeAt loop by about 2x. Use a linear regex for bulk scans and charCode walks for fine-grained structural decisions. Measure rather than assuming either.
+Regex is not itself the problem: the native engine runs compiled code, so a regex jump across a long plain run beats a charCodeAt walk. A regex jumps to the next character in a small set or matches a fixed-length token; a charCode walk makes every structural decision. A regex that recognizes a whole construct (a link, tag, URL, fence line, or delimiter run) spans arbitrarily long input, which no guard bounds, so those stay charCode scanners. Measure rather than assuming either way.
 
 A guarded regex is allowed on a hot path; an unguarded one is not. `INLINE_CANDIDATE_R` (lib/src/parse.ts) is the model: `parseInline` jumps to the next inline candidate with it instead of walking character by character. Its guards:
 
 - No quantifier: a single-character class plus fixed-length lookaheads, so each position costs a constant number of steps. A parse.spec.ts test asserts the whole source, so adding a quantifier is a visible test change.
 - One home for the character set: the class is built at module init from the `CF` table's `F.INLINE` bits, and the same parse.spec.ts test requires identical ASTs from the regex path and the charCode walk for every inline construct.
 - Never reads past the range: the regex path runs only when `e === s.length`, and a memo of the next candidate keeps one `parseInline` call to a single forward pass even when the `@` email clamp shortens each step.
-- Only where it wins: a text shorter than `INLINE_REGEX_SCAN_MIN_CHARS` keeps the charCode walk, because each regex call carries a fixed cost that exceeds the walk over short runs (measured: the tiny input paid 8% more instructions with no threshold). Long runs are where the regex wins: about 20x over the walk on a long plain paragraph, 2.3x on the stress fixture's inline text, a tie on gfm-spec's short runs. A `Uint8Array` table, a 4x unrolled walk, and an `indexOf('\n')`-bounded walk were measured and do not close that gap.
+- Only where it wins: each regex call carries a fixed cost, so a jump pays off only across a long gap and loses where targets sit close together; each jump has a measured threshold constant. A text shorter than `INLINE_REGEX_SCAN_MIN_CHARS` keeps the charCode walk (measured: the tiny input paid 8% more instructions with no threshold). Long runs are where the regex wins: about 20x over the walk on a long plain paragraph, 2.3x on the stress fixture's inline text, a tie on gfm-spec's short runs. A `Uint8Array` table, a 4x unrolled walk, and an `indexOf('\n')`-bounded walk were measured and do not close that gap.
+
+The other guarded regexes in lib/src/parse.ts, each meeting the hot-path regex rule in AGENTS.md:
+
+- `LABEL_DIRTY_R` and `LABEL_ODD_WHITESPACE_R` (`normalizeLabel`): quantifier-free membership tests, never used to extract or rewrite. What each test lets a label skip: specs/parser.md, "Reference definitions".
+
+`splitTableRow` uses no regex: it walks up to `TABLE_CELL_PLAIN_WALK_CHARS` plain characters with charCodeAt, then chases the next pipe, backslash, and backtick with `indexOf` from cached positions, because one `indexOf` call costs more than walking a short gap.
 
 Detect regressions with the GFM spec fixture (`lib/src/gfm-spec.md`, the largest) plus adversarial inputs: thousands of `*`, deeply nested delimiters, delimiters that never close. A super-linear bug shows as wall-clock exploding with input size, or as an outright hang.
 
@@ -31,7 +37,7 @@ String handling in hot paths
 - Track `segStart`/`segEnd` indices into the input and `slice()` once when the segment closes. Never accumulate with `out += s[i]`. `String.prototype.slice()` returns a view (pointer, offset, length) rather than a copy, so slicing stays cheap until the result is mutated or stored.
 - Keep `.split()`, `.match()`, and `.slice()` out of tight loops. Each allocates. A charCode walk extracts the same result in one pass.
 - In Bun/JSC, string `+=` beats array-push-then-`join('')` for small and medium segment counts, because JSC builds a rope (a tree of substring references) and defers the flatten until the string is consumed. A `charCodeAt` on the rope consumes it, so a check on output being assembled reads a smaller node instead. The usual "always build an array and join" advice is a V8 habit that does not hold here. Switch to join only when assembling a very large string from many pieces.
-- `indexOf` for a single character is SIMD-backed. Prefer it to a manual charCodeAt loop when searching for one delimiter in a bounded range.
+- `indexOf` for a single character is SIMD-backed. Prefer it to a manual charCodeAt loop or a regex jump when searching for one delimiter in a bounded range.
 - For multi-condition classification (delimiter, whitespace, digit) a single charCodeAt walk against a 128-entry ASCII lookup table beats several regex passes.
 - Do not call `.trim()`; it allocates. Track the trimmed `[start, end)` range and substring once at the emit point.
 - Normalize at parse time rather than emit time when the normalization is deterministic, so emit stays a pure concatenation.

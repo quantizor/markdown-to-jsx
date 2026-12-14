@@ -36,7 +36,7 @@
         "benchtable": "^0.1.0",
         "cli-progress": "^3.12.0",
         "markdown-it": "^14.0.0",
-        "markdown-to-jsx-latest": "npm:markdown-to-jsx@9.10.6",
+        "markdown-to-jsx-latest": "https://registry.npmjs.org/markdown-to-jsx/-/markdown-to-jsx-9.11.0.tgz",
         "marked": "^17.0.0",
         "react": "^19.2.8",
         "react-markdown": "^10.1.0",
@@ -1641,7 +1641,7 @@
 
     "markdown-to-jsx": ["markdown-to-jsx@workspace:lib"],
 
-    "markdown-to-jsx-latest": ["markdown-to-jsx@9.10.6", "", { "peerDependencies": { "react": ">= 16.0.0", "react-native": "*", "solid-js": ">=1.0.0", "vue": ">=3.0.0" }, "optionalPeers": ["react", "react-native", "solid-js", "vue"] }, "sha512-vvd4cMAAK6RDCzklzRYykG8Tos1Wyid8IoxenyiSAnGb1JIX2fTzn6MuU5QBu9Kb4BdjOCnKlbs84NQRVsaaVA=="],
+    "markdown-to-jsx-latest": ["markdown-to-jsx@https://registry.npmjs.org/markdown-to-jsx/-/markdown-to-jsx-9.11.0.tgz", { "peerDependencies": { "react": ">= 16.0.0", "react-native": "*", "solid-js": ">=1.0.0", "vue": ">=3.0.0" }, "optionalPeers": ["react", "react-native", "solid-js", "vue"] }, "sha512-g9DFUSPOD0HkdY8F2d30w3XxL4OUhJXGO/MzqB8zPnh18AhANsDhr/da+R0idzIcBRpL7MZWi+aiD3x0sOb5LQ=="],
 
     "marked": ["marked@17.0.1", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-boeBdiS0ghpWcSwoNm/jJBwdpFaMnZWRzjA6SkUMYb40SVaN1x7mmfGKp0jvexGcx+7y2La5zRZsYFZI6Qpypg=="],
 

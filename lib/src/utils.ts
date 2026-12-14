@@ -441,58 +441,51 @@ export var CC: Uint8Array = (() => {
 export var UNICODE_PUNCT_R: RegExp = /[\p{P}\p{S}]/u
 export var UNICODE_WHITESPACE_R: RegExp = /\p{Zs}/u
 
-var crlfParts: string[] = []
-
 export function stripByteOrderMark(source: string): string {
   return source.charCodeAt(0) === $.CHAR_BYTE_ORDER_MARK
     ? source.slice(1)
     : source
 }
 
-export function normalizeInput(text: string): string {
-  var firstCr = text.indexOf('\r')
-  var firstNull = text.indexOf('\x00')
+var normalizedParts: string[] = []
 
-  if (firstCr === -1 && firstNull === -1) {
+export function normalizeInput(text: string): string {
+  var nextCr = text.indexOf('\r')
+  var nextNull = text.indexOf('\x00')
+
+  if (nextCr === -1 && nextNull === -1) {
     return text
   }
 
-  var len = text.length
-  crlfParts.length = 0
+  var parts = normalizedParts
+  parts.length = 0
   var start = 0
-  var i = 0
 
-  if (firstCr === -1) {
-    i = firstNull
-  } else if (firstNull === -1) {
-    i = firstCr
-  } else {
-    i = firstCr < firstNull ? firstCr : firstNull
-  }
-
-  for (; i < len; i++) {
-    var code = text.charCodeAt(i)
-    if (code === $.CHAR_CR) {
-      if (start < i) {
-        crlfParts.push(text.slice(start, i))
+  while (nextCr !== -1 || nextNull !== -1) {
+    if (nextNull === -1 || (nextCr !== -1 && nextCr < nextNull)) {
+      if (start < nextCr) {
+        parts.push(text.slice(start, nextCr))
       }
-      if (i + 1 < len && text.charCodeAt(i + 1) === $.CHAR_NEWLINE) {
-        i++
+      parts.push('\n')
+      start =
+        text.charCodeAt(nextCr + 1) === $.CHAR_NEWLINE ? nextCr + 2 : nextCr + 1
+      nextCr = text.indexOf('\r', start)
+    } else {
+      if (start < nextNull) {
+        parts.push(text.slice(start, nextNull))
       }
-      crlfParts.push('\n')
-      start = i + 1
-    } else if (code === 0) {
-      if (start < i) {
-        crlfParts.push(text.slice(start, i))
-      }
-      crlfParts.push('\uFFFD')
-      start = i + 1
+      parts.push('\uFFFD')
+      start = nextNull + 1
+      nextNull = text.indexOf('\x00', start)
     }
   }
-  if (start < len) {
-    crlfParts.push(text.slice(start))
+  if (start < text.length) {
+    parts.push(text.slice(start))
   }
-  return crlfParts.join('')
+
+  var normalized = parts.join('')
+  parts.length = 0
+  return normalized
 }
 
 var MARKUP_GAP_R = />\s+</g
