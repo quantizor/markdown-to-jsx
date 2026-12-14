@@ -74,6 +74,14 @@ const shapes: Array<{
     name: 'marked-open-url-equals',
   },
   {
+    make: n => `${'lorem ipsum dolor '.repeat(n)}*x*`,
+    name: 'inline-long-paragraph-sparse-candidates',
+  },
+  {
+    make: n => `${'word '.repeat(14)}a@b `.repeat(n),
+    name: 'inline-long-paragraph-email-clamps',
+  },
+  {
     make: nestedOneLine('- '),
     maxExponent: MAX_NESTED_EXPONENT,
     name: 'nested-one-line-list',

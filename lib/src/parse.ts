@@ -109,6 +109,7 @@ var CONTROL_CHARS_R = /[\u0000-\u001F\u007F]/g
 var BRACE_NAME_WRAPPER_R = /[{}"'`]/g
 var NUMERIC_ENTITY_R = /&#(x[0-9a-f]+|[0-9]+);?/gi
 var LT_R = /</g
+var INLINE_REGEX_SCAN_MIN_CHARS = 64
 var LAZY_MARKER = String.fromCharCode($.CHAR_RECORD_SEP)
 
 // biome-ignore lint/suspicious/noConstEnum: the bundler inlines const enum members; a plain const would stay a variable in the minified dist
@@ -169,6 +170,21 @@ var CF = new Uint16Array(128)
       CF[str.charCodeAt(i)] |= flag
     }
   }
+})()
+
+export var INLINE_CANDIDATE_R: RegExp = (() => {
+  var chars = ''
+  for (var i = 0; i < $.CHAR_ASCII_BOUNDARY; i++) {
+    if (
+      CF[i] & F.INLINE &&
+      i !== $.CHAR_h &&
+      i !== $.CHAR_w &&
+      i !== $.CHAR_f
+    ) {
+      chars += `\\u${`000${i.toString(16)}`.slice(-4)}`
+    }
+  }
+  return new RegExp(`[${chars}]|w(?=w)|[hf](?=t)`, 'g')
 })()
 
 function isCF(c: number, mask: number): boolean {
@@ -5795,6 +5811,8 @@ function parseInline(
     nextAtPos = -1
   }
   var urlRun: BareUrlRun | null = null
+  var nextCandidate = -1
+  var scanByRegex = e === s.length && e - p >= INLINE_REGEX_SCAN_MIN_CHARS
   var eqOpen = 0
   var tildeOpen = 0
 
@@ -5956,19 +5974,29 @@ function parseInline(
       p++
       if (nextAtPos < 0 || nextAtPos - p > 64) {
         var limit = nextAtPos >= 0 ? Math.min(e, nextAtPos - 64) : e
-        while (p < limit) {
-          var sc = s.charCodeAt(p)
-          if (
-            sc >= $.CHAR_ASCII_BOUNDARY ||
-            !(CF[sc] & F.INLINE) ||
-            (sc === $.CHAR_w
-              ? s.charCodeAt(p + 1) !== $.CHAR_w
-              : (sc === $.CHAR_h || sc === $.CHAR_f) &&
-                s.charCodeAt(p + 1) !== $.CHAR_t)
-          ) {
-            p++
-          } else {
-            break
+        if (scanByRegex) {
+          if (nextCandidate < p) {
+            INLINE_CANDIDATE_R.lastIndex = p
+            nextCandidate = INLINE_CANDIDATE_R.test(s)
+              ? INLINE_CANDIDATE_R.lastIndex - 1
+              : s.length
+          }
+          p = nextCandidate < limit ? nextCandidate : limit
+        } else {
+          while (p < limit) {
+            var sc = s.charCodeAt(p)
+            if (
+              sc >= $.CHAR_ASCII_BOUNDARY ||
+              !(CF[sc] & F.INLINE) ||
+              (sc === $.CHAR_w
+                ? s.charCodeAt(p + 1) !== $.CHAR_w
+                : (sc === $.CHAR_h || sc === $.CHAR_f) &&
+                  s.charCodeAt(p + 1) !== $.CHAR_t)
+            ) {
+              p++
+            } else {
+              break
+            }
           }
         }
       }

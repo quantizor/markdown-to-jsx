@@ -18,7 +18,7 @@ Constants: `CF`, a 128-entry `Uint16Array` of bit flags from the const enum `F` 
 - `F.TAG`: tag-name continuation (letters, digits, `-`)
 - `F.ATTR`: attribute-name continuation (letters, digits, `_`, `.`, `:`, `-`)
 - `F.EMAIL`: email local-part characters
-- `F.INLINE`: characters that start an inline construct
+- `F.INLINE`: characters that start an inline construct; `INLINE_CANDIDATE_R` builds its character class from these (guards: standards/performance.md)
 - `F.URL_TRIM`: punctuation trimmed from the end of a bare URL
 - `F.UNQUOTED_STOP`: characters that end an unquoted attribute value
 - `F.URL_STOP`: characters that end a bare URL or autolink

@@ -74,7 +74,7 @@ Security, depth in standards/security.md
 
 Performance, depth in standards/performance.md
 
-- All string operations complete in bounded linear time with no backtracking. Prefer single-pass charCode scans over regex on hot paths.
+- All string operations complete in bounded linear time with no backtracking. Hot-path regex is allowed only on guarded, well-known input: no quantifiers that can backtrack, a stated when/when-not rule in standards/performance.md, a test pinning its shape, and redos-smoke and scaling-smoke cases; otherwise prefer single-pass charCode scans.
 - No nested quantifiers, no adjacent capture groups over overlapping character classes, no `\s` where a newline is structurally invalid, no regex over the whole document, no unbounded `indexOf`/`lastIndexOf`/`includes` inside a loop.
 - Minimize allocations in hot paths: track `segStart`/`segEnd` indices and slice once rather than appending per character, and keep `.split()`, `.match()`, and `.slice()` out of tight loops.
 - Keep AST node shapes constant per node type. A conditionally-assigned field creates a second hidden class and deoptimizes every consumer.

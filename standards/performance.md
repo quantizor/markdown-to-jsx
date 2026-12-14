@@ -17,6 +17,13 @@ Emphasis parsing is the classic detonation site: `*`, `_`, `~~`, and `==` runs o
 
 Regex is not itself the problem. On large inputs (650K+ characters) the native engine is compiled to machine code, and one well-formed linear regex can beat a hand-written charCodeAt loop by about 2x. Use a linear regex for bulk scans and charCode walks for fine-grained structural decisions. Measure rather than assuming either.
 
+A guarded regex is allowed on a hot path; an unguarded one is not. `INLINE_CANDIDATE_R` (lib/src/parse.ts) is the model: `parseInline` jumps to the next inline candidate with it instead of walking character by character. Its guards:
+
+- No quantifier: a single-character class plus fixed-length lookaheads, so each position costs a constant number of steps. A parse.spec.ts test asserts the whole source, so adding a quantifier is a visible test change.
+- One home for the character set: the class is built at module init from the `CF` table's `F.INLINE` bits, and the same parse.spec.ts test requires identical ASTs from the regex path and the charCode walk for every inline construct.
+- Never reads past the range: the regex path runs only when `e === s.length`, and a memo of the next candidate keeps one `parseInline` call to a single forward pass even when the `@` email clamp shortens each step.
+- Only where it wins: a text shorter than `INLINE_REGEX_SCAN_MIN_CHARS` keeps the charCode walk, because each regex call carries a fixed cost that exceeds the walk over short runs (measured: the tiny input paid 8% more instructions with no threshold). Long runs are where the regex wins: about 20x over the walk on a long plain paragraph, 2.3x on the stress fixture's inline text, a tie on gfm-spec's short runs. A `Uint8Array` table, a 4x unrolled walk, and an `indexOf('\n')`-bounded walk were measured and do not close that gap.
+
 Detect regressions with the GFM spec fixture (`lib/src/gfm-spec.md`, the largest) plus adversarial inputs: thousands of `*`, deeply nested delimiters, delimiters that never close. A super-linear bug shows as wall-clock exploding with input size, or as an outright hang.
 
 String handling in hot paths
