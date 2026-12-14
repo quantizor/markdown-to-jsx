@@ -1,5 +1,42 @@
 # markdown-to-jsx
 
+## 9.12.0
+
+### Minor Changes
+
+- 1a7fa12: A new `breaks` option renders a single line break inside a paragraph, heading, or footnote as a line break (`<br>`) instead of joining the two lines with a space. Text inside inline HTML tags keeps its line breaks, and a heading that spans two lines gets a slightly different id (`foo-bar` instead of `foobar`). It's off by default.
+
+### Patch Changes
+
+- fd86c01: Inside a quote, an HTML tag or component followed by a line that leaves off the `>` (such as `> <x-y>a` with `h` on the next line) no longer leaves an invisible control character in the rendered text.
+- 9e5361f: A tab inside the text of a quote or list item now stays a tab instead of turning into spaces, so `> a\tb` keeps its tab. Tabs now count as spaces where the CommonMark spec allows either: between a link's address and its title (`[a](/u\t"t")`) and before a heading's closing `#`. A tab at the end of a line inside a paragraph is now trimmed along with trailing spaces, as GitHub does. An inline code span that wraps onto an indented line now joins the two lines with one space, as the spec requires, instead of also keeping that line's indentation.
+- 5f0a99c: Documents with long paragraphs parse faster: on the long-paragraph stress fixture, parsing is about 10 to 15% faster and HTML output about 5 to 7% faster, measured in paired runs against the previous code on one machine. Short documents perform the same as before, and output is unchanged.
+- ef5002e: Several common document shapes parse faster, with identical output. Each figure below comes from paired runs against the previous code on one machine:
+
+  - Tables with long cells parse up to 40% faster, and tables with short cells perform the same as before.
+  - Documents with many reference-style links parse about 10% faster.
+  - Files saved with Windows line endings compile 3 to 9% faster.
+  - When streaming, a long final paragraph with few links parses about 20% faster.
+
+  Typical documents perform the same as before.
+
+- 1a7fa12: A line break made with two trailing spaces or a backslash now shows up inside a footnote, and in `forceInline` text in React, Solid, and Vue, as it already did in the HTML output. The indented lines of a multi-line footnote also no longer keep their indentation.
+- 2f80df7: Text written right after an HTML closing tag, such as the `T` in `<p>A</p>T`, is no longer dropped when the next line starts another HTML block.
+
+  Thanks Tejas Lamba!
+
+- 5f0a99c: The HTML output now reads `forceInline` input the way the React, Solid, Vue, and React Native outputs do: the whole source is one run of inline text. Blank lines between paragraphs are kept instead of dropped, and everything block-level stays as written: headings, lists, quotes, footnotes, reference definition lines, and a leading frontmatter block all appear as literal text, and leading and trailing whitespace is kept. If you pass documents with frontmatter or footnotes to the HTML output with `forceInline` set, strip the frontmatter first or render without `forceInline`.
+
+  The default wrapper under `forceInline` is a `span`, including when `forceWrapper` is set, and an explicit `wrapper` still takes precedence. Unlike the other outputs, the HTML output also wraps a single inline element in that `span`.
+
+- 5f0a99c: A document that starts with a byte order mark (common in files saved by Windows editors) now renders correctly in the React, React Native, Solid, and Vue outputs. Before, the invisible mark kept the first line from being recognized, so a leading `# Heading` showed up as a paragraph with the `#` still visible, and a leading frontmatter block showed up as a heading instead of being hidden.
+- fd86c01: Markdown written by the markdown output can no longer turn into a live HTML tag when another library renders it. A crafted document that opened a `<?` or `<!` block on the same line where an earlier one closed could come out as markdown that a renderer such as marked read as an HTML element with a working event handler. That output is now harmless. This matters if you pass untrusted markdown through the markdown output and then render the result with a different library.
+- fd86c01: Text inside a `<pre>`, `<script>`, `<style>`, or `<textarea>` block is no longer cut off at a longer closing tag that starts with the same name, such as `</preamble>` inside a `<pre>`. React used to render `<pre>x</preamble> y</pre>` as just `x`.
+- fd86c01: In the HTML and markdown outputs, a `<pre>`, `<script>`, `<style>`, or `<textarea>` block renamed through `overrides` now closes under its new name. Mapping `pre` to `div` used to write `<div>x</pre>`, and mapping it to `script` left the script open over the rest of the page.
+- fd86c01: The `tagfilter` option, on by default, now also escapes `<base>`, `<body>`, `<html>`, `<link>`, and `<meta>` tags in the React, HTML, Solid, Vue, and React Native outputs, so they show up as plain text the way `<script>` does. Each of these tags can change the whole page from anywhere in a document: a `<base>` tag can send every relative link and image to another site, a stray `<body>` or `<html>` tag can restyle or hide the host page, a `<meta>` refresh can redirect the reader, and a `<link>` stylesheet can load someone else's CSS. This goes one step beyond GitHub Flavored Markdown's own list of filtered tags. Setting `tagfilter: false` still turns the whole filter off.
+
+  A tag you map in `overrides` renders the way you mapped it, even when the tag, or the element you map it to, is one of the filtered tags. For example, `{ Embed: { component: 'iframe' } }` keeps rendering `<Embed src="…">` as an iframe. The HTML and markdown outputs apply a mapping only to some tag shapes, such as a self-closing tag on its own line or a tag pair inside a paragraph, and elsewhere keep the name written in the document. A filtered tag stays escaped unless an override maps it to a different component, so a `<Link>` you never registered is still escaped, and so is a filtered tag whose override only adds props.
+
 ## 9.11.0
 
 ### Minor Changes
