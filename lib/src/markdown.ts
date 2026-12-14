@@ -631,7 +631,7 @@ function compileCodeBlock(
   var fenceCode = fenceChar.charCodeAt(0)
   var longest = 0
   var run = 0
-  for (var i = 0; i < node.text.length; i++) {
+  for (var i = indexOrEnd(node.text, fenceChar, 0); i < node.text.length; i++) {
     if (node.text.charCodeAt(i) === fenceCode) {
       run++
       if (run > longest) {
@@ -880,6 +880,11 @@ function underscoreAdjacentEmphasis(
   return mark + rendered.slice(width, -width) + mark
 }
 
+var LINE_SEPARATOR_CODE = 0x20_28
+var PARAGRAPH_SEPARATOR_CODE = 0x20_29
+var LINE_SEPARATOR = String.fromCharCode(LINE_SEPARATOR_CODE)
+var PARAGRAPH_SEPARATOR = String.fromCharCode(PARAGRAPH_SEPARATOR_CODE)
+
 function isECMAScriptSpace(code: number): boolean {
   return code <= $.CHAR_SPACE
     ? code === $.CHAR_SPACE || (code >= $.CHAR_TAB && code <= $.CHAR_CR)
@@ -887,8 +892,8 @@ function isECMAScriptSpace(code: number): boolean {
         (code === $.CHAR_NBSP ||
           code === 0x16_80 ||
           (code >= 0x20_00 && code <= 0x20_0a) ||
-          code === 0x20_28 ||
-          code === 0x20_29 ||
+          code === LINE_SEPARATOR_CODE ||
+          code === PARAGRAPH_SEPARATOR_CODE ||
           code === 0x20_2f ||
           code === 0x20_5f ||
           code === 0x30_00 ||
@@ -1015,11 +1020,17 @@ function screenRawLinks(source: string): string {
 }
 
 function screenLineSeparators(raw: string): string {
+  if (
+    raw.indexOf(LINE_SEPARATOR) === -1 &&
+    raw.indexOf(PARAGRAPH_SEPARATOR) === -1
+  ) {
+    return raw
+  }
   var out = ''
   var copied = 0
   for (var at = 0; at < raw.length; at++) {
     var code = raw.charCodeAt(at)
-    if (code === 0x20_28 || code === 0x20_29) {
+    if (code === LINE_SEPARATOR_CODE || code === PARAGRAPH_SEPARATOR_CODE) {
       var after = at + 1
       while (after < at + 4 && raw.charCodeAt(after) === $.CHAR_SPACE) {
         after++
@@ -1416,15 +1427,14 @@ function compileBlockQuote(
   }
   var out = node.alert ? `> [!${node.alert}]` : ''
   var segStart = 0
-  for (var ri = 0; ri <= rendered.length; ri++) {
-    if (ri === rendered.length || rendered.charCodeAt(ri) === $.CHAR_NEWLINE) {
-      var line = rendered.slice(segStart, ri)
-      if (out) {
-        out += '\n'
-      }
-      out += line.trim() ? `> ${line}` : '>'
-      segStart = ri + 1
+  while (segStart <= rendered.length) {
+    var lineEnd = indexOrEnd(rendered, '\n', segStart)
+    var line = rendered.slice(segStart, lineEnd)
+    if (out) {
+      out += '\n'
     }
+    out += line.trim() ? `> ${line}` : '>'
+    segStart = lineEnd + 1
   }
   return out
 }

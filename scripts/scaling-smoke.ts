@@ -160,6 +160,27 @@ const shapes: Array<{
     name: 'table-pipes',
   },
   {
+    make: n => `|h|\n|-|\n|${'a'.repeat(n)}|`,
+    name: 'table-cell-plain',
+  },
+  {
+    make: n => `[${'aB\t'.repeat(n)}]\n\n[x]: /u`,
+    name: 'link-reference-long-label',
+  },
+  {
+    make: n => `[${'ab '.repeat(n)}x]\n\n[x]: /u`,
+    name: 'link-reference-long-clean-label',
+  },
+  { make: n => 'a\r'.repeat(n), name: 'normalize-cr-only' },
+  { make: n => 'a\0'.repeat(n), name: 'normalize-nul-only' },
+  { make: n => 'a\r\n'.repeat(n), name: 'normalize-crlf' },
+  { make: n => 'a\r\r\n'.repeat(n), name: 'normalize-cr-cr-lf' },
+  {
+    make: n => '![a](b '.repeat(n),
+    name: 'streaming-image-openers',
+    options: { optimizeForStreaming: true },
+  },
+  {
     make: n => '[a '.repeat(n),
     name: 'streaming-link-openers',
     options: { optimizeForStreaming: true },

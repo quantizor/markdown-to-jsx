@@ -298,6 +298,49 @@ describe('markdown compiler', () => {
       }
       expect(markdown(ast)).toBe('```\nplain text code\n```')
     })
+
+    it.each([
+      ['a run of 1', 'a `b` c', undefined, '```\na `b` c\n```'],
+      ['a run of 3', 'a ```b``` c', undefined, '````\na ```b``` c\n````'],
+      [
+        'a run of 4 after a run of 1',
+        'x ` y ````z',
+        'js',
+        '`````js\nx ` y ````z\n`````',
+      ],
+      [
+        'a run of 4 first, then a run of 2',
+        '````a``',
+        undefined,
+        '`````\n````a``\n`````',
+      ],
+      [
+        'a run ending the text',
+        'tail ````',
+        undefined,
+        '`````\ntail ````\n`````',
+      ],
+      ['a run split across lines', '``\n``', undefined, '```\n``\n``\n```'],
+      [
+        'a backtick in the language',
+        'x ~~~~ y',
+        'a`b',
+        '~~~~~a`b\nx ~~~~ y\n~~~~~',
+      ],
+      [
+        'a backtick in the language and in the text',
+        'x ```` y',
+        'a`b',
+        '~~~a`b\nx ```` y\n~~~',
+      ],
+    ])('should widen a code fence past its longest interior run for %s', (_name, text, lang, expected) => {
+      const ast: MarkdownToJSX.CodeBlockNode = {
+        lang,
+        text,
+        type: RuleType.codeBlock,
+      }
+      expect(markdown(ast)).toBe(expected)
+    })
   })
 
   describe('formatted text', () => {
@@ -679,6 +722,36 @@ describe('markdown compiler', () => {
         ],
       }
       expect(markdown(ast)).toBe('> > Nested quote')
+    })
+
+    it.each([
+      [
+        'a whitespace-only line',
+        'x\n  \ny',
+        undefined,
+        '> ```\n> x\n>\n> y\n> ```',
+      ],
+      ['a trailing empty line', 'x\n', undefined, '> ```\n> x\n>\n> ```'],
+      [
+        'consecutive empty lines',
+        'x\n\n\ny',
+        undefined,
+        '> ```\n> x\n>\n>\n> y\n> ```',
+      ],
+      ['an alert and empty text', '', 'NOTE', '> [!NOTE]\n> ```\n>\n> ```'],
+      [
+        'an alert and several lines',
+        'a\n\nb',
+        'TIP',
+        '> [!TIP]\n> ```\n> a\n>\n> b\n> ```',
+      ],
+    ])('should prefix every line of a quoted code block with %s', (_name, text, alert, expected) => {
+      const ast: MarkdownToJSX.BlockQuoteNode = {
+        alert,
+        children: [{ lang: undefined, text, type: RuleType.codeBlock }],
+        type: RuleType.blockQuote,
+      }
+      expect(markdown(ast)).toBe(expected)
     })
 
     it('should re-emit the alert marker line for alert blockquotes so `> [!NOTE]` keeps its type on round-trip', () => {
@@ -4501,6 +4574,12 @@ describe('the character rules of the raw string screens', () => {
     ['![a"](javascript:x)', '![a"&#93;(javascript:x)'],
     ['![a"![b"]', '!&#91;a"!&#91;b"]'],
     ['![a\n\n![b"]', '![a\n\n!&#91;b"]'],
+    ['a\u{2028}>b', 'a&#8232;>b'],
+    ['a\u{2029}   >b', 'a&#8233;   >b'],
+    ['a\u{2028}    >b', 'a\u{2028}    >b'],
+    ['a\u{2028}b>', 'a\u{2028}b>'],
+    ['\u{2028}>\u{2029}>', '&#8232;>&#8233;>'],
+    ['a\u{2028}>\n](javascript:x)', 'a&#8232;>\n&#93;(javascript:x)'],
   ])('screens the raw markup %j as %j', (text, expected) => {
     expect(screen(text)).toBe(expected)
   })

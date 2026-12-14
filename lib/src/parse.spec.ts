@@ -239,6 +239,60 @@ describe('parser', () => {
       ]
     `)
   })
+
+  it('pins the source and flags of the label regexes', () => {
+    expect([
+      [p.LABEL_DIRTY_R.source, p.LABEL_DIRTY_R.flags],
+      [p.LABEL_ODD_WHITESPACE_R.source, p.LABEL_ODD_WHITESPACE_R.flags],
+    ]).toEqual([
+      ['[^ !-@[-~]| {2}', ''],
+      ['[^\\S ]| {2}', ''],
+    ])
+  })
+
+  it('flags a label character exactly when it is outside space and printable ASCII minus A to Z', () => {
+    const flagged: number[] = []
+    const expected: number[] = []
+    for (let c = 0; c < 0x3_00; c++) {
+      if (p.LABEL_DIRTY_R.test(String.fromCharCode(c))) {
+        flagged.push(c)
+      }
+      const clean =
+        c === 0x20 || (c >= 0x21 && c <= 0x7e && !(c >= 0x41 && c <= 0x5a))
+      if (!clean) {
+        expected.push(c)
+      }
+    }
+
+    expect(flagged).toEqual(expected)
+  })
+
+  it('flags a label for every whitespace character but one space, and for a double space', () => {
+    const whitespace = [
+      '\t',
+      '\n',
+      '\v',
+      '\f',
+      '\r',
+      '\u00a0',
+      '\u1680',
+      '\u2003',
+      '\u2028',
+      '\u2029',
+      '\u202f',
+      '\u205f',
+      '\u3000',
+      '\ufeff',
+    ]
+
+    expect(
+      whitespace.map(w => p.LABEL_ODD_WHITESPACE_R.test(`a${w}b`))
+    ).toEqual(whitespace.map(() => true))
+    expect(
+      [' ', 'a b', 'ab', 'aBc'].map(l => p.LABEL_ODD_WHITESPACE_R.test(l))
+    ).toEqual([false, false, false, false])
+    expect(p.LABEL_ODD_WHITESPACE_R.test('a  b')).toBe(true)
+  })
 })
 
 describe('parseMarkdown', () => {
@@ -4770,6 +4824,43 @@ Prefixed spaces not equal to the nested list.
 })
 
 describe('reference definitions', () => {
+  it.each([
+    ['foo', 'foo', true],
+    ['foo', 'FOO', true],
+    ['aB', 'ab', true],
+    ['Ab', 'ab', true],
+    ['A', 'a', true],
+    ['a\tb', 'a b', true],
+    ['a b', 'a\tb', true],
+    ['a  b', 'a b', true],
+    ['a   b', 'A B', true],
+    ['a\nb', 'a b', true],
+    [' a b', 'a b', true],
+    ['a b ', 'a b', true],
+    ['  a  b  ', 'a b', true],
+    ['\ta\t', 'a', true],
+    ['İ', 'i̇', true],
+    ['a', 'b', false],
+    ['a b', 'ab', false],
+    ['a', 'a b', false],
+    ['aa', 'a', false],
+  ])('resolves the shortcut reference [%j] against the definition [%j] as %j', (usage, definition, resolves) => {
+    expect(astToHTML(p.parser(`[${usage}]\n\n[${definition}]: /url`))).toBe(
+      resolves ? `<p><a href="/url">${usage}</a></p>` : `<p>[${usage}]</p>`
+    )
+  })
+
+  it.each([
+    ['a\u00a0b', 'a b'],
+    ['a\u2003b', 'a b'],
+    ['a\u2003\u2003b', 'a b'],
+    ['a\u00a0', 'a'],
+  ])('treats Unicode whitespace as a space when it matches the label [%j] to [%j]', (usage, definition) => {
+    expect(astToHTML(p.parser(`[${usage}]\n\n[${definition}]: /url`))).toBe(
+      `<p><a href="/url">${usage}</a></p>`
+    )
+  })
+
   it('should not treat __proto__ or constructor as defined refs (#900)', () => {
     expect(p.parser('[__proto__]')).toEqual([
       {
@@ -9129,22 +9220,83 @@ const attrsOf = (source: string, options?: Parameters<typeof p.parser>[1]) =>
   (p.parser(source, options)[0] as MarkdownToJSX.HTMLNode).attrs
 
 describe('table cell pipe escapes', () => {
-  it.each([
-    ['a\\|b', ['a|b', 'z']],
-    ['a\\\\\\|b', ['a\\|b', 'z']],
-    ['a\\\\b', ['a\\b', 'z']],
-    ['a\\\\|b', ['a\\', 'b']],
-  ])('reads the row cell %j as the cell texts %j', (cell, expected) => {
-    const table = p.parser(
-      `| h | i |\n|---|---|\n| ${cell} | z |`
-    )[0] as MarkdownToJSX.TableNode
-    expect(
-      table.cells[0].map(nodes =>
-        nodes
-          .map(node => (node.type === RuleType.text ? node.text : ''))
-          .join('')
+  const cellTexts = (nodes: MarkdownToJSX.ASTNode[]): string =>
+    nodes
+      .map(node =>
+        node.type === RuleType.codeInline
+          ? `\`${node.text}\``
+          : node.type === RuleType.text
+            ? node.text
+            : ''
       )
-    ).toEqual(expected)
+      .join('')
+
+  it.each([
+    [
+      ['x', 'y', 'z'],
+      ['x', 'y', 'z'],
+    ],
+    [
+      ['`a|b`', 'y', 'z'],
+      ['`a|b`', 'y', 'z'],
+    ],
+    [
+      ['a\\|b', 'y', 'z'],
+      ['a|b', 'y', 'z'],
+    ],
+    [
+      ['`a\\|b`', 'y', 'z'],
+      ['`a|b`', 'y', 'z'],
+    ],
+    [
+      ['``a|`b``', 'y', 'z'],
+      ['`a|`b`', 'y', 'z'],
+    ],
+    [
+      ['a`', 'b', 'c'],
+      ['a`', 'b', 'c'],
+    ],
+    [
+      ['x', 'y', 'z\\|'],
+      ['x', 'y', 'z|'],
+    ],
+    [
+      ['x', 'y', 'z\\'],
+      ['x', 'y', 'z\\'],
+    ],
+    [
+      ['x\\\\', 'y', 'z'],
+      ['x\\', 'y', 'z'],
+    ],
+    [
+      ['a\\\\\\|b', 'y', 'z'],
+      ['a\\|b', 'y', 'z'],
+    ],
+    [
+      ['a\\\\b', 'y', 'z'],
+      ['a\\b', 'y', 'z'],
+    ],
+    [
+      ['x', '', 'z'],
+      ['x', '', 'z'],
+    ],
+  ])('reads the cells %j as %j at every padding and edge pipe', (rawCells, expected) => {
+    const endsWithBackslash = rawCells[2].endsWith('\\')
+    for (const padding of [0, 1, 4, 12, 23, 24, 25, 48]) {
+      const pad = ' '.repeat(padding)
+      const inner = rawCells.map(cell => `${pad}${cell}${pad}`).join('|')
+      const rows = [inner, `|${inner}`]
+      if (!endsWithBackslash) {
+        rows.push(`${inner}|`, `|${inner}|`)
+      }
+      for (const row of rows.flatMap(r => [r, `${r} \t  `])) {
+        const table = p.parser(`| a | b | c |\n|---|---|---|\n${row}`)[0]
+
+        expect(
+          (table as MarkdownToJSX.TableNode).cells[0].map(cellTexts)
+        ).toEqual(expected)
+      }
+    }
   })
 })
 

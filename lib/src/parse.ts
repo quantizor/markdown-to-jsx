@@ -287,29 +287,22 @@ function hasUnescapedBracket(s: string): boolean {
   return false
 }
 
+export var LABEL_DIRTY_R: RegExp = /[^ !-@[-~]| {2}/
+export var LABEL_ODD_WHITESPACE_R: RegExp = /[^\S ]| {2}/
+
 function normalizeLabel(label: string): string {
   var n = label.length
-  var prevSpace = true
-  var clean = n > 0
-  for (var i = 0; i < n; i++) {
-    var c = label.charCodeAt(i)
-    if (c === $.CHAR_SPACE) {
-      if (prevSpace) {
-        clean = false
-        break
-      }
-      prevSpace = true
-    } else if (c < 33 || c > 126 || (c >= $.CHAR_A && c <= $.CHAR_Z)) {
-      clean = false
-      break
-    } else {
-      prevSpace = false
-    }
-  }
-  if (clean && !prevSpace) {
+  var padded =
+    n === 0 ||
+    label.charCodeAt(0) === $.CHAR_SPACE ||
+    label.charCodeAt(n - 1) === $.CHAR_SPACE
+  if (!(padded || LABEL_DIRTY_R.test(label))) {
     return label
   }
-  var norm = label.replace(/\s+/g, ' ').trim()
+  var norm =
+    padded || LABEL_ODD_WHITESPACE_R.test(label)
+      ? label.replace(/\s+/g, ' ').trim()
+      : label
   return (
     norm.indexOf('\u1E9E') === -1 ? norm : norm.replace(/\u1E9E/g, 'ss')
   ).toLowerCase()
@@ -3983,6 +3976,18 @@ function unescapeCellPipes(cell: string): string {
   return seg < cell.length ? out + cell.slice(seg) : out
 }
 
+var TABLE_CELL_PLAIN_WALK_CHARS = 24
+
+function indexOfOrEnd(
+  s: string,
+  needle: string,
+  from: number,
+  end: number
+): number {
+  var at = s.indexOf(needle, from)
+  return at === -1 || at > end ? end : at
+}
+
 function splitTableRow(s: string): string[] {
   var rStart = 0
   var rEnd = rtrim(s, 0, s.length, true)
@@ -4007,6 +4012,9 @@ function splitTableRow(s: string): string[] {
   var out: string[] = []
   var cellStart = rStart
   var acc = ''
+  var nextPipe = -1
+  var nextBackslash = -1
+  var nextBacktick = -1
   var savedRunStarts = _noCloserRunStartByLength
   var savedScanFrom = _noCloserScanFrom
   _noCloserRunStartByLength = null
@@ -4036,7 +4044,31 @@ function splitTableRow(s: string): string[] {
       acc = ''
       continue
     }
-    i++
+    var walkEnd = Math.min(i + 1 + TABLE_CELL_PLAIN_WALK_CHARS, rEnd)
+    for (var j = i + 1; j < walkEnd; j++) {
+      var walked = s.charCodeAt(j)
+      if (
+        walked === $.CHAR_PIPE ||
+        walked === $.CHAR_BACKSLASH ||
+        walked === $.CHAR_BACKTICK
+      ) {
+        break
+      }
+    }
+    if (j < walkEnd || walkEnd === rEnd) {
+      i = j
+      continue
+    }
+    if (nextPipe < walkEnd) {
+      nextPipe = indexOfOrEnd(s, '|', walkEnd, rEnd)
+    }
+    if (nextBackslash < walkEnd) {
+      nextBackslash = indexOfOrEnd(s, '\\', walkEnd, rEnd)
+    }
+    if (nextBacktick < walkEnd) {
+      nextBacktick = indexOfOrEnd(s, '`', walkEnd, rEnd)
+    }
+    i = Math.min(nextPipe, nextBackslash, nextBacktick)
   }
   _noCloserRunStartByLength = savedRunStarts
   _noCloserScanFrom = savedScanFrom
@@ -5531,11 +5563,8 @@ function stripIncompleteLinks(s: string): string {
   }
   var skipped: number[] = []
   var end = n
-  for (i = 0; i < end; i++) {
-    if (
-      s.charCodeAt(i) !== $.CHAR_BRACKET_OPEN ||
-      (i > 0 && s.charCodeAt(i - 1) === $.CHAR_BACKSLASH)
-    ) {
+  for (i = s.indexOf('['); i !== -1 && i < end; i = s.indexOf('[', i + 1)) {
+    if (i > 0 && s.charCodeAt(i - 1) === $.CHAR_BACKSLASH) {
       continue
     }
     var image = i > 0 && s.charCodeAt(i - 1) === $.CHAR_EXCLAMATION

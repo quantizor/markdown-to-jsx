@@ -515,6 +515,8 @@ describe('Streaming optimization - links', () => {
         '![a]![b]![c',
         '[a \\[b](c)',
         'x [a] y',
+        'a \\[b](c) [d',
+        '[a]\\[ [b](',
       ].map(input => htmlCompiler(input, { optimizeForStreaming: true }))
     ).toMatchInlineSnapshot(`
       [
@@ -525,6 +527,8 @@ describe('Streaming optimization - links', () => {
         "<p></p>",
         "<p><a href="c">a [b</a></p>",
         "<p>x [a] y</p>",
+        "<p>a [b](c) d</p>",
+        "<p>[a][ b</p>",
       ]
     `)
   })

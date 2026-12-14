@@ -163,6 +163,15 @@ Markdown inside HTML blocks:
 - The first definition of a label wins; labels match case-insensitively; 0 to 3 spaces of indent are allowed; a destination is not validated as a URL; `[nested [brackets]]: url` is no definition. A definition may appear anywhere, after its first use and inside nested containers included (see "Deferred inline parsing").
 - `toParseOptions` normalizes compiler options into `ParseOptions`.
 
+When `normalizeLabel` builds a label's match key, it returns:
+
+- a non-empty label with no leading or trailing space:
+  - `LABEL_DIRTY_R` finds nothing (only spaces and printable ASCII but A to Z, no double space): the label unchanged
+  - `LABEL_ODD_WHITESPACE_R` finds nothing (no whitespace but single spaces): the label lowercased, without the `\s+` replace or the trim
+- any other label: the label with each whitespace run replaced by one space, trimmed, and lowercased
+
+Before lowercasing, `ẞ` (U+1E9E) becomes `ss`.
+
 ### Emphasis, strikethrough, mark
 
 - `collectDelimiter`: a `~` or `=` run opens or closes only at exactly two characters (GFM 0.29 strikethrough; the same rule for `==` mark); other lengths are text. Every run follows CommonMark 0.31.2 flanking rules and resolves on one delimiter stack, so `~~` and `==` nest like emphasis; `_` also needs punctuation beside it to open or close inside a word.
@@ -202,7 +211,8 @@ Purpose: give the block scanners one line-ending form and no leading byte order 
 - `normalizeInput` (run first by `parseMarkdown`):
   - CRLF and a lone CR become LF.
   - NUL (U+0000) becomes U+FFFD (CommonMark).
-  - Input with neither returns as the same string, and the module-level `crlfParts` buffer is reused across calls, so clean input allocates nothing.
+  - Input with neither returns as the same string, so clean input allocates nothing.
+  - Other input is cut at each CR or NUL found by `indexOf` from the previous cut. Each non-empty slice and each replacement go into the module-level `normalizedParts` buffer (adjacent CRs or NULs add no empty slice), which is emptied before returning so it holds no slice of the input between calls.
 - `prepareBlockInput` (the JSX compilers' block input): strips leading LF, so a template literal opening with a newline still starts with its frontmatter. It returns input with no leading LF as the same string, and the block parser treats end of input as the end of every open block, so no padding is appended.
 
 ## Frontmatter

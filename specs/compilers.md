@@ -143,7 +143,7 @@ A renamed block whose closer stays in its raw body keeps the written closer, a t
 
 Purpose: write an HTML string by concatenation (`lib/src/html.ts`).
 
-- `escapeHtml` escapes exactly `&`, `<`, `>`, `"`, so one function serves text and attribute positions; it finds the first escapable position with `indexOf` per character, so clean text costs four native searches and no allocation, and returns the same string.
+- `escapeHtml` escapes exactly `&`, `<`, `>`, `"`, so one function serves text and attribute positions; one `search` over the four-character class finds the first escapable position and a charCode walk escapes from there, so clean text costs one native search, allocates nothing, and returns the same string.
 - `escapeHtmlAttr` escapes `<`, `>`, `"` always and `&` only when it does not start a valid reference, so a value holding references round-trips.
 - `_Ctx` is one render context per `astToHTML` call, shared by every recursive render; footnote and inline wrapper renders copy it with `refs` emptied and `forceInline: true`.
 

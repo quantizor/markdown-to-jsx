@@ -995,6 +995,8 @@ describe('get', () => {
 
 describe('text processing', () => {
   describe('normalizeInput', () => {
+    const REPLACEMENT = String.fromCharCode(0xff_fd)
+
     it('should normalize CRLF to LF', () => {
       expect(u.normalizeInput('hello\r\nworld')).toBe('hello\nworld')
       expect(u.normalizeInput('line1\r\nline2\r\nline3')).toBe(
@@ -1022,6 +1024,28 @@ describe('text processing', () => {
     it('should handle string with only newlines', () => {
       expect(u.normalizeInput('\r\n\r\n')).toBe('\n\n')
       expect(u.normalizeInput('\n\n')).toBe('\n\n')
+    })
+
+    it.each([
+      ['a trailing CR', 'a\r', 'a\n'],
+      ['a trailing CRLF', 'a\r\n', 'a\n'],
+      ['CR CR LF', 'a\r\r\nb', 'a\n\nb'],
+      ['LF CR', 'a\n\rb', 'a\n\nb'],
+      ['CRLF at index 0', '\r\nab', '\nab'],
+      ['a CR at index 0', '\rab', '\nab'],
+      ['a NUL', 'a\0b', `a${REPLACEMENT}b`],
+      ['a NUL at each end', '\0a\0', `${REPLACEMENT}a${REPLACEMENT}`],
+      ['a CR then a NUL', 'a\r\0b', `a\n${REPLACEMENT}b`],
+      ['a NUL then a CRLF', 'a\0\r\nb', `a${REPLACEMENT}\nb`],
+      ['a NUL before a later CR', 'a\0b\rc', `a${REPLACEMENT}b\nc`],
+      ['a CR before a later NUL', 'a\rb\0c', `a\nb${REPLACEMENT}c`],
+      [
+        'interleaved CRLF, NUL, CR, LF',
+        'a\r\n\0\r\0\nb\r',
+        `a\n${REPLACEMENT}\n${REPLACEMENT}\nb\n`,
+      ],
+    ])('should rewrite %s', (_name, input, expected) => {
+      expect(u.normalizeInput(input)).toBe(expected)
     })
   })
 })
