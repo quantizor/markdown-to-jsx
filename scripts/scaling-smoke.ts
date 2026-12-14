@@ -74,7 +74,7 @@ const shapes: Array<{
     name: 'marked-open-url-equals',
   },
   {
-    make: n => `${'lorem ipsum dolor '.repeat(n)}*x*`,
+    make: n => `${'lorem ipsum dolor sit amet '.repeat(4)}*x* `.repeat(n),
     name: 'inline-long-paragraph-sparse-candidates',
   },
   {
