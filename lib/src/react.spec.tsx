@@ -24,6 +24,11 @@ function render(jsx: React.ReactNode) {
   root.innerHTML = renderToString(jsx as React.ReactElement)
 }
 
+function html(markdown: string, options: MarkdownToJSX.Options) {
+  render(compiler(markdown, options))
+  return root.innerHTML
+}
+
 afterEach(() => {
   root.innerHTML = ''
   mock.clearAllMocks()
@@ -891,10 +896,6 @@ describe('links', () => {
 
   it('renders hard breaks in forceInline text and footnote bodies, and soft ones too under breaks: true', () => {
     const footnote = 'x[^1]\n\n[^1]: a  \n    b\n    c'
-    const html = (md: string, options: MarkdownToJSX.Options) => {
-      render(compiler(md, options))
-      return root.innerHTML
-    }
 
     expect([
       html('a  \nb\nc', { forceInline: true }),
@@ -906,6 +907,68 @@ describe('links', () => {
       '<span>a<br/>b<br/>c</span>',
       '<div><p>x<a href="#1"><sup>1</sup></a></p><footer><div id="1">1: <!-- -->a<br/>b\nc</div></footer></div>',
       '<div><p>x<a href="#1"><sup>1</sup></a></p><footer><div id="1">1: <!-- -->a<br/>b<br/>c</div></footer></div>',
+    ])
+  })
+
+  it('wraps forceInline output in a span by default, including under forceWrapper, and in the wrapper tag when one is given', () => {
+    expect([
+      html('a *b*', { forceInline: true }),
+      html('a *b*', { forceInline: true, forceWrapper: true }),
+      html('a *b*', { forceInline: true, wrapper: 'section' }),
+      html('a *b*', {
+        forceInline: true,
+        forceWrapper: true,
+        wrapper: 'section',
+      }),
+    ]).toEqual([
+      '<span>a <em>b</em></span>',
+      '<span>a <em>b</em></span>',
+      '<section>a <em>b</em></section>',
+      '<section>a <em>b</em></section>',
+    ])
+  })
+
+  it('parses forceInline source as one inline run: blank lines stay as text, block syntax stays literal, footnote and reference definitions stay text, and a single node is returned without a wrapper', () => {
+    expect(
+      [
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[a][1]\n\n[1]: http://x',
+        'x[^1]\n\n[^1]: note',
+      ].map(markdown => html(markdown, { forceInline: true }))
+    ).toEqual([
+      '<span>a <em>b</em>\n\nc</span>',
+      '# h',
+      '- a\n- b',
+      '&gt; q',
+      '<span><a href="http://x">a</a>\n\n<a href="http://x">1</a>: <a href="http://x">http://x</a></span>',
+      'x[^1]\n\n[^1]: note',
+    ])
+  })
+
+  it('drops one leading byte order mark from block source, so a leading heading is still a heading', () => {
+    expect(html('\u{FEFF}# H\n\nx', {})).toBe(
+      '<div><h1 id="h">H</h1><p>x</p></div>'
+    )
+  })
+
+  it('drops one leading byte order mark from forceInline source and keeps every other one', () => {
+    expect(
+      [
+        '\u{FEFF}a *b*',
+        '\u{FEFF}# h',
+        'a \u{FEFF}b',
+        '\u{FEFF}\u{FEFF}a',
+        '\u{FEFF}',
+      ].map(markdown => html(markdown, { forceInline: true }))
+    ).toEqual([
+      '<span>a <em>b</em></span>',
+      '# h',
+      'a \u{FEFF}b',
+      '\u{FEFF}a',
+      '',
     ])
   })
 

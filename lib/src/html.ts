@@ -60,7 +60,7 @@ function escapeHtmlAttr(value: string): string {
     .replace(/&(?!([a-zA-Z0-9]+|#[0-9]+|#x[0-9a-fA-F]+);)/g, '&amp;')
 }
 
-function formatAttributes(attrs: Record<string, any>): string {
+function formatAttributes(attrs: Record<string, unknown>): string {
   var result = ''
   for (var key in attrs) {
     var value = attrs[key]
@@ -75,7 +75,7 @@ function formatAttributes(attrs: Record<string, any>): string {
       var styleStr = ''
       var styleFirst = true
       for (var styleKey in value) {
-        var styleValue = value[styleKey]
+        var styleValue: unknown = Reflect.get(value, styleKey)
         if (styleValue != null) {
           if (styleFirst) {
             styleFirst = false
@@ -107,12 +107,12 @@ function formatAttributes(attrs: Record<string, any>): string {
 }
 
 function _withoutChildren(
-  attrs: Record<string, any> | undefined
-): Record<string, any> | undefined {
+  attrs: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
   if (attrs === undefined || attrs.children === undefined) {
     return attrs
   }
-  var rest: Record<string, any> = {}
+  var rest: Record<string, unknown> = {}
   for (var key in attrs) {
     if (key !== 'children') {
       rest[key] = attrs[key]
@@ -123,7 +123,7 @@ function _withoutChildren(
 
 function _selfClosingWithChildren(
   node: MarkdownToJSX.HTMLSelfClosingNode,
-  attrs: Record<string, any>,
+  attrs: Record<string, unknown>,
   defaultTag: string,
   tag: string,
   ctx: _Ctx
@@ -220,7 +220,7 @@ interface _Ctx {
   renderRule?: HTMLOptions['renderRule']
 }
 
-var _emptyObj: Record<string, any> = {}
+var _emptyObj: Record<string, unknown> = {}
 
 function screenFilteredBody(text: string): string {
   return parse.stripDangerousHtml(text, true)
@@ -238,9 +238,9 @@ function shouldSkipNode(
 }
 
 function _mergeAttrs(
-  base: Record<string, any> | undefined,
-  overrideProps: Record<string, any>
-): Record<string, any> {
+  base: Record<string, unknown> | undefined,
+  overrideProps: Record<string, unknown>
+): Record<string, unknown> {
   if (!hasKeys(overrideProps)) {
     return base || _emptyObj
   }
@@ -255,7 +255,7 @@ function _renderTag(
   defaultTag: string,
   children: string,
   ctx: _Ctx,
-  attrs?: Record<string, any>
+  attrs?: Record<string, unknown>
 ): string {
   if (!ctx.hasOverrides) {
     if (!(attrs && hasKeys(attrs))) {
@@ -286,7 +286,7 @@ function _renderTag(
       '>'
     )
   }
-  var finalAttrs = { ...overrideProps }
+  var finalAttrs: Record<string, unknown> = { ...overrideProps }
   for (var aKey in attrs) {
     finalAttrs[aKey] = attrs[aKey]
   }
@@ -390,7 +390,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
     }
 
     case RuleType.codeBlock: {
-      var codeAttrs: Record<string, any> =
+      var codeAttrs: Record<string, unknown> =
         util.withoutHandlerSource('code', node.attrs, ctx.overrides) || {}
       if (node.lang) {
         codeAttrs = { ...codeAttrs }
@@ -698,7 +698,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
           'img',
           'src'
         ) || ''
-      var imgAttrs: Record<string, any> = {
+      var imgAttrs: Record<string, unknown> = {
         ...imgOverrideProps,
         alt: escapeHtml(node.alt || ''),
       }
@@ -721,7 +721,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       var linkOverrideProps = ctx.hasOverrides
         ? util.getOverrideProps('a', ctx.overrides)
         : _emptyObj
-      var linkAttrs: Record<string, any> = hasKeys(linkOverrideProps)
+      var linkAttrs: Record<string, unknown> = hasKeys(linkOverrideProps)
         ? { ...linkOverrideProps }
         : {}
       if (node.target != null) {
@@ -1074,7 +1074,8 @@ export function astToHTML(
 
 /**
  * Parses markdown and renders it to an HTML string
- * (`parser()` followed by `astToHTML()`)
+ * (`parser()` followed by `astToHTML()`; under `forceInline` the whole source
+ * is parsed as one inline run, as the JSX compilers do)
  *
  * @param markdown - Markdown string to compile
  * @param options - HTML compiler options
@@ -1082,7 +1083,13 @@ export function astToHTML(
  */
 export function compiler(markdown: string, options?: HTMLOptions): string {
   var inline = options?.forceInline
-  var ast = parse.parser(markdown, { ...options, forceInline: inline })
+  var ast = inline
+    ? parse.parseMarkdown(
+        util.stripByteOrderMark(markdown),
+        { inline: true, refs: Object.create(null) },
+        parse.toParseOptions(options)
+      )
+    : parse.parser(markdown, options)
   var htmlOptions: HTMLOptions = {
     ...options,
     forceInline: inline,
@@ -1100,11 +1107,10 @@ export function compiler(markdown: string, options?: HTMLOptions): string {
         nonRefCount++
       }
     }
-    if (nonRefCount > 1 || options?.forceWrapper) {
-      htmlOptions.wrapper = 'div'
-      wrapperWasAutoSet = true
-    } else if (inline && nonRefCount > 0) {
-      htmlOptions.wrapper = 'span'
+    var needsAutoWrapper =
+      nonRefCount > 1 || options?.forceWrapper || (inline && nonRefCount > 0)
+    if (needsAutoWrapper) {
+      htmlOptions.wrapper = inline ? 'span' : 'div'
       wrapperWasAutoSet = true
     }
   }

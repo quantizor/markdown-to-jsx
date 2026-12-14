@@ -48,8 +48,31 @@ describe('index.cjs.tsx exports', () => {
   })
 
   it('should export RuleType', () => {
-    expect(RuleType).toBeDefined()
-    expect(typeof RuleType).toBe('object')
+    expect(Object.keys(RuleType)).toEqual([
+      'blockQuote',
+      'breakLine',
+      'breakThematic',
+      'codeBlock',
+      'codeInline',
+      'footnote',
+      'footnoteReference',
+      'frontmatter',
+      'gfmTask',
+      'heading',
+      'htmlBlock',
+      'htmlComment',
+      'htmlSelfClosing',
+      'image',
+      'link',
+      'orderedList',
+      'paragraph',
+      'ref',
+      'refCollection',
+      'table',
+      'text',
+      'textFormatted',
+      'unorderedList',
+    ])
   })
 
   it('should export Markdown component', () => {

@@ -43,17 +43,17 @@ var HTML_TO_JSX_MAP: Record<string, string> = /* @__PURE__ */ (() => {
   return map
 })()
 
-var EMPTY_JSX_PROPS: Record<string, any> = {}
+var EMPTY_JSX_PROPS: Record<string, unknown> = {}
 var XML_NAMESPACED_NAME_R = /^(?:xlink|xmlns|xml):./i
 
 export function htmlAttrsToJSXProps(
-  attrs: Record<string, any> | null | undefined
-): Record<string, any> {
+  attrs: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
   if (!attrs) {
     return EMPTY_JSX_PROPS
   }
 
-  var jsxProps: Record<string, any> = {}
+  var jsxProps: Record<string, unknown> = {}
 
   for (var key in attrs) {
     var keyLower = key.toLowerCase()
@@ -443,6 +443,12 @@ export var UNICODE_WHITESPACE_R: RegExp = /\p{Zs}/u
 
 var crlfParts: string[] = []
 
+export function stripByteOrderMark(source: string): string {
+  return source.charCodeAt(0) === $.CHAR_BYTE_ORDER_MARK
+    ? source.slice(1)
+    : source
+}
+
 export function normalizeInput(text: string): string {
   var firstCr = text.indexOf('\r')
   var firstNull = text.indexOf('\x00')
@@ -538,7 +544,7 @@ export function normalizeJsxReparseText(text: string): string {
   return (out + collapseMarkupWhitespace(text.slice(segStart))).trim()
 }
 
-export function hasKeys(obj: Record<string, any> | null | undefined): boolean {
+export function hasKeys(obj: object | null | undefined): boolean {
   if (!obj) {
     return false
   }
@@ -726,7 +732,7 @@ export function validateCompilerArgs(
 }
 
 export function formatFilteredTagAttrs(
-  attrs: Record<string, any> | null | undefined
+  attrs: Record<string, unknown> | null | undefined
 ): string {
   var attrStr = ''
   for (var key in attrs) {
@@ -747,7 +753,7 @@ export type FilteredTagEmit =
 function filteredOpenTag(
   tag: string,
   rawAttrs: string | undefined,
-  attrs: Record<string, any> | null | undefined,
+  attrs: Record<string, unknown> | null | undefined,
   end: string
 ): string {
   var attrStr: string
@@ -922,7 +928,12 @@ function lowerAsciiIfNeeded(s: string): string {
 
 var ownProperty = Object.prototype.hasOwnProperty
 
-export function overrideValue(source: any, key: string): any {
+export function overrideValue<Value>(
+  source: Record<string, Value> | null | undefined,
+  key: string
+): Value | undefined
+export function overrideValue(source: unknown, key: string): unknown
+export function overrideValue(source: unknown, key: string): unknown {
   if (source == null) {
     return
   }
@@ -930,10 +941,10 @@ export function overrideValue(source: any, key: string): any {
     typeof source === 'function' ? Function.prototype : Object.prototype
   return key in builtIn && !ownProperty.call(source, key)
     ? undefined
-    : source[key]
+    : (source as Record<string, unknown>)[key]
 }
 
-function valueIgnoringCase(source: any, key: string): any {
+function valueIgnoringCase(source: unknown, key: string): unknown {
   var lowered = lowerAsciiIfNeeded(key)
   if (lowered === key) {
     return
@@ -944,7 +955,7 @@ function valueIgnoringCase(source: any, key: string): any {
     return lower
   }
   var firstLower = first + $.CHAR_CASE_OFFSET
-  for (var name in source) {
+  for (var name in source as Record<string, unknown>) {
     var c = name.charCodeAt(0)
     var mayMatch =
       name.length === key.length &&
@@ -958,7 +969,17 @@ function valueIgnoringCase(source: any, key: string): any {
   }
 }
 
-export function get(source: any, path: string, fallback: any): any {
+export function get(
+  source: unknown,
+  path: `${string}.${string}`,
+  fallback: unknown
+): unknown
+export function get<Value, Fallback>(
+  source: Record<string, Value> | null | undefined,
+  path: string,
+  fallback: Fallback
+): Value | Fallback
+export function get(source: unknown, path: string, fallback: unknown): unknown {
   if (path.indexOf('.') === -1) {
     var direct = overrideValue(source, path)
     if (direct || !source) {
@@ -993,13 +1014,14 @@ export function isHandlerName(name: string): boolean {
   )
 }
 
-export function withoutHandlerSource(
+export function withoutHandlerSource<Overrides>(
   tag: string,
-  attrs: Record<string, any> | undefined,
-  overrides: unknown,
-  resolveTag?: (tag: string, overrides: any) => unknown
-): Record<string, any> | undefined {
-  var kept: Record<string, any> | undefined
+  attrsObject: object | undefined,
+  overrides: Overrides,
+  resolveTag?: (tag: string, overrides: Overrides) => unknown
+): Record<string, unknown> | undefined {
+  var attrs = attrsObject as Record<string, unknown> | undefined
+  var kept: Record<string, unknown> | undefined
   for (var key in attrs) {
     if (isHandlerName(key) && typeof attrs[key] !== 'function') {
       if (kept === undefined) {
@@ -1077,7 +1099,7 @@ export function cx(...args: (string | undefined | null | false)[]): string {
 }
 
 export function getTag<
-  T extends string | { component?: string; props?: Record<string, any> },
+  T extends string | { component?: string; props?: Record<string, unknown> },
 >(tag: string, overrides?: Record<string, T>): string {
   if (!overrides) {
     return tag
@@ -1093,11 +1115,8 @@ export function getTag<
 }
 
 export function getOverrideProps<
-  T extends string | { component?: string; props?: Record<string, any> },
->(
-  tag: string,
-  overrides?: Record<string, T>
-): Record<string, string | number | boolean> {
+  T extends string | { component?: string; props?: Record<string, unknown> },
+>(tag: string, overrides?: Record<string, T>): Record<string, unknown> {
   if (!overrides) {
     return {}
   }

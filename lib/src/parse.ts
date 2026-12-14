@@ -109,6 +109,7 @@ var CONTROL_CHARS_R = /[\u0000-\u001F\u007F]/g
 var BRACE_NAME_WRAPPER_R = /[{}"'`]/g
 var NUMERIC_ENTITY_R = /&#(x[0-9a-f]+|[0-9]+);?/gi
 var LT_R = /</g
+var INLINE_REGEX_SCAN_MIN_CHARS = 64
 var LAZY_MARKER = String.fromCharCode($.CHAR_RECORD_SEP)
 
 // biome-ignore lint/suspicious/noConstEnum: the bundler inlines const enum members; a plain const would stay a variable in the minified dist
@@ -169,6 +170,21 @@ var CF = new Uint16Array(128)
       CF[str.charCodeAt(i)] |= flag
     }
   }
+})()
+
+export var INLINE_CANDIDATE_R: RegExp = (() => {
+  var chars = ''
+  for (var i = 0; i < $.CHAR_ASCII_BOUNDARY; i++) {
+    if (
+      CF[i] & F.INLINE &&
+      i !== $.CHAR_h &&
+      i !== $.CHAR_w &&
+      i !== $.CHAR_f
+    ) {
+      chars += `\\u${`000${i.toString(16)}`.slice(-4)}`
+    }
+  }
+  return new RegExp(`[${chars}]|w(?=w)|[hf](?=t)`, 'g')
 })()
 
 function isCF(c: number, mask: number): boolean {
@@ -2693,8 +2709,8 @@ function processHtmlAttributes(
   rawAttrs: Record<string, string>,
   tagName: string,
   opts: ParseOptions
-): Record<string, any> {
-  var attrs: Record<string, any> = {}
+): Record<string, unknown> {
+  var attrs: Record<string, unknown> = {}
   var first = tagName.charCodeAt(0)
   var readsJsxProps =
     first >= $.CHAR_A &&
@@ -3093,7 +3109,7 @@ const enum H {
 function makeHtmlNode(
   mask: number,
   tag: string,
-  attrs: Record<string, any>,
+  attrs: Record<string, unknown>,
   rawAttrs: string | undefined,
   children: MarkdownToJSX.ASTNode[],
   text: string,
@@ -5723,7 +5739,7 @@ function trimStreamingBlockEdge(s: string): string {
   return s
 }
 
-const MAX_INLINE_DEPTH = 200
+export const MAX_INLINE_DEPTH = 200
 var _globalInlineDepth = 0
 
 function pushText(
@@ -5795,6 +5811,8 @@ function parseInline(
     nextAtPos = -1
   }
   var urlRun: BareUrlRun | null = null
+  var nextCandidate = -1
+  var scanByRegex = e === s.length && e - p >= INLINE_REGEX_SCAN_MIN_CHARS
   var eqOpen = 0
   var tildeOpen = 0
 
@@ -5956,19 +5974,29 @@ function parseInline(
       p++
       if (nextAtPos < 0 || nextAtPos - p > 64) {
         var limit = nextAtPos >= 0 ? Math.min(e, nextAtPos - 64) : e
-        while (p < limit) {
-          var sc = s.charCodeAt(p)
-          if (
-            sc >= $.CHAR_ASCII_BOUNDARY ||
-            !(CF[sc] & F.INLINE) ||
-            (sc === $.CHAR_w
-              ? s.charCodeAt(p + 1) !== $.CHAR_w
-              : (sc === $.CHAR_h || sc === $.CHAR_f) &&
-                s.charCodeAt(p + 1) !== $.CHAR_t)
-          ) {
-            p++
-          } else {
-            break
+        if (scanByRegex) {
+          if (nextCandidate < p) {
+            INLINE_CANDIDATE_R.lastIndex = p
+            nextCandidate = INLINE_CANDIDATE_R.test(s)
+              ? INLINE_CANDIDATE_R.lastIndex - 1
+              : s.length
+          }
+          p = nextCandidate < limit ? nextCandidate : limit
+        } else {
+          while (p < limit) {
+            var sc = s.charCodeAt(p)
+            if (
+              sc >= $.CHAR_ASCII_BOUNDARY ||
+              !(CF[sc] & F.INLINE) ||
+              (sc === $.CHAR_w
+                ? s.charCodeAt(p + 1) !== $.CHAR_w
+                : (sc === $.CHAR_h || sc === $.CHAR_f) &&
+                  s.charCodeAt(p + 1) !== $.CHAR_t)
+            ) {
+              p++
+            } else {
+              break
+            }
           }
         }
       }
@@ -6189,11 +6217,8 @@ export function parser(
   source: string,
   options?: ParserInputOptions | null
 ): MarkdownToJSX.ASTNode[] {
-  if (source.charCodeAt(0) === $.CHAR_BYTE_ORDER_MARK) {
-    source = source.slice(1)
-  }
   return parseMarkdown(
-    source,
+    util.stripByteOrderMark(source),
     {
       inAnchor: false,
       inBlockQuote: false,
@@ -6213,7 +6238,7 @@ export function parseCodeFenced(
   p: number,
   state: MarkdownToJSX.State
 ): {
-  attrs: Record<string, any> | undefined
+  attrs: Record<string, unknown> | undefined
   end: number
   endPos: number
   lang: string | undefined
@@ -6229,7 +6254,7 @@ export function parseCodeFenced(
   ) as MarkdownToJSX.CodeBlockNode | null
   return node
     ? {
-        attrs: node.attrs as Record<string, any> | undefined,
+        attrs: node.attrs as Record<string, unknown> | undefined,
         end: _end,
         endPos: _end,
         lang: node.lang,

@@ -489,8 +489,16 @@ export type NativeOptions = Omit<MarkdownToJSX.Options, 'wrapperProps'> & {
   wrapperProps?: ViewProps | TextProps
 }
 
+type ElementTag = string | React.ElementType
+
 interface CompileContext {
-  h: (tag: any, props: any, ...children: any[]) => any
+  h: (
+    tag: ElementTag,
+    props: Record<string, unknown> & {
+      style?: StyleProp<ViewStyle | TextStyle | ImageStyle>
+    },
+    ...children: React.ReactNode[]
+  ) => React.ReactNode
   options: NativeOptions
   overrides: MarkdownToJSX.Overrides | undefined
   refs: { [key: string]: { target: string; title: string | undefined } }
@@ -1140,7 +1148,7 @@ const createRenderer = (ctx: CompileContext) => {
 const getTag = (
   tag: string,
   overrides?: MarkdownToJSX.Overrides
-): React.ComponentType<any> | string => {
+): ElementTag => {
   if (!overrides || typeof tag !== 'string') {
     return tag
   }
@@ -1285,7 +1293,7 @@ export function astToNative(
   const hasOverrides = util.hasKeys(opts.overrides)
 
   function h(
-    tag: React.ElementType,
+    tag: ElementTag,
     props: Record<string, unknown> & {
       style?: StyleProp<ViewStyle | TextStyle | ImageStyle>
     },
@@ -1296,7 +1304,7 @@ export function astToNative(
     }
 
     let finalProps = props
-    let Component: React.ComponentType<any> | string = tag
+    let Component: ElementTag = tag
     if (hasOverrides) {
       const overrideProps = util.get(opts.overrides, `${tag}.props`, {}) as {
         [key: string]: unknown
@@ -1480,7 +1488,7 @@ export function compiler(
     [key: string]: { target: string; title: string | undefined }
   } = Object.create(null)
 
-  return compile(markdown)
+  return compile(util.stripByteOrderMark(markdown))
 }
 
 /**

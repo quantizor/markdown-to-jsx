@@ -35,6 +35,62 @@ describe('html compiler', () => {
     ])
   })
 
+  it('wraps forceInline output in a span by default, including under forceWrapper, and in the wrapper tag when one is given', () => {
+    expect([
+      compiler('a *b*', { forceInline: true }),
+      compiler('a *b*', { forceInline: true, forceWrapper: true }),
+      compiler('a *b*', { forceInline: true, wrapper: 'section' }),
+      compiler('a *b*', {
+        forceInline: true,
+        forceWrapper: true,
+        wrapper: 'section',
+      }),
+    ]).toEqual([
+      '<span>a <em>b</em></span>',
+      '<span>a <em>b</em></span>',
+      '<section>a <em>b</em></section>',
+      '<section>a <em>b</em></section>',
+    ])
+  })
+
+  it('parses forceInline source as one inline run, as the JSX compilers do: blank lines stay as text, block syntax stays literal, and footnote and reference definitions stay text', () => {
+    expect(
+      [
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[a][1]\n\n[1]: http://x',
+        'x[^1]\n\n[^1]: note',
+      ].map(markdown => compiler(markdown, { forceInline: true }))
+    ).toEqual([
+      '<span>a <em>b</em>\n\nc</span>',
+      '<span># h</span>',
+      '<span>- a\n- b</span>',
+      '<span>&gt; q</span>',
+      '<span><a href="http://x">a</a>\n\n<a href="http://x">1</a>: <a href="http://x">http://x</a></span>',
+      '<span>x[^1]\n\n[^1]: note</span>',
+    ])
+  })
+
+  it('drops one leading byte order mark from forceInline source and keeps every other one', () => {
+    expect(
+      [
+        '\u{FEFF}a *b*',
+        '\u{FEFF}# h',
+        'a \u{FEFF}b',
+        '\u{FEFF}\u{FEFF}a',
+        '\u{FEFF}',
+      ].map(markdown => compiler(markdown, { forceInline: true }))
+    ).toEqual([
+      '<span>a <em>b</em></span>',
+      '<span># h</span>',
+      '<span>a \u{FEFF}b</span>',
+      '<span>\u{FEFF}a</span>',
+      '',
+    ])
+  })
+
   it('breaks: true gives a multi-line setext heading a hyphenated id, since the break now separates its words', () => {
     expect([
       compiler('Foo\nbar\n==='),
@@ -294,15 +350,9 @@ describe('html compiler', () => {
         { tagfilter: true }
       )
 
-      const footerMatches = result.match(/<footer>.*?<\/footer>/g)
-      expect(footerMatches).toBeTruthy()
-      expect(footerMatches?.length).toBe(1)
-
-      expect(result).toContain('Content with')
-
-      expect(result).toContain('&lt;script')
-      expect(result).not.toContain('<script>')
-      expect(result).not.toMatch(/<\/script>/)
+      expect(result).toBe(
+        `<p>foo<a href="#abc"><sup>abc</sup></a> bar</p><footer><div id="abc">abc: Content with &lt;script>alert('xss')&lt;/script></div></footer>`
+      )
     })
 
     it('should handle empty footnote content', () => {

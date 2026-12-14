@@ -767,7 +767,7 @@ export function compiler(
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
 
-  return compile(markdown)
+  return compile(util.stripByteOrderMark(markdown))
 }
 
 /**

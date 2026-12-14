@@ -120,8 +120,7 @@
         // `!= null` / `== null` are the intentional null|undefined narrowers.
         // Unsafe autofix rewrites them to !== and breaks control flow.
         "noEqualsToNull": "off",
-        // Spec suites use any for React element walks and snapshot helpers.
-        "noExplicitAny": "off",
+        "noExplicitAny": "error",
         // Parser locals redeclare across mutually exclusive branches by design.
         "noRedeclare": "off",
         // Nested parse helpers reuse short names (i, node, state) on purpose.

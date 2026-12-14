@@ -189,6 +189,56 @@ describe('parser', () => {
     expect(result2[0].tag).toBe('Comp')
     expect(result2[0].attrs).toEqual({ x: '1>2', y: '3<4' })
   })
+
+  it('finds every inline construct the same way in short and long paragraph text, with a quantifier-free candidate pattern', () => {
+    const snippets = [
+      '`code`',
+      '*em*',
+      '_em_',
+      '~~del~~',
+      '==mark==',
+      '[l](/u)',
+      '![i](/u)',
+      '<b>x</b>',
+      '\\*',
+      '&amp;',
+      'a  \nb',
+      'https://e.com',
+      'www.e.com',
+      'ftp://e.com',
+    ]
+    const longPrefix = 'ab '.repeat(30)
+    const short = snippets.map(s => JSON.stringify(p.parser(`x ${s} end`)))
+    const long = snippets.map(s =>
+      JSON.stringify(p.parser(`${longPrefix}${s} end`)).replace(
+        longPrefix,
+        'x '
+      )
+    )
+
+    expect(p.INLINE_CANDIDATE_R.source).toBe(
+      '[\\u000a\\u0021\\u0026\\u002a\\u003c\\u003d\\u005b\\u005c\\u005f\\u0060\\u007e]|w(?=w)|[hf](?=t)'
+    )
+    expect(long).toEqual(short)
+    expect(short).toMatchInlineSnapshot(`
+      [
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"codeInline","text":"code"},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"textFormatted","tag":"em","children":[{"type":"text","text":"em"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"textFormatted","tag":"em","children":[{"type":"text","text":"em"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"textFormatted","tag":"del","children":[{"type":"text","text":"del"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"textFormatted","tag":"mark","children":[{"type":"text","text":"mark"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"link","target":"/u","children":[{"type":"text","text":"l"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"image","target":"/u","alt":"i"},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"htmlBlock","tag":"b","attrs":{},"_rawAttrs":"","children":[{"type":"text","text":"x"}],"text":"x","_verbatim":false,"_isClosingTag":false},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"text","text":"*"},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x & end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x a"},{"type":"breakLine"},{"type":"text","text":"b end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"link","target":"https://e.com","children":[{"type":"text","text":"https://e.com"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"link","target":"http://www.e.com","children":[{"type":"text","text":"www.e.com"}]},{"type":"text","text":" end"}]}]",
+        "[{"type":"paragraph","children":[{"type":"text","text":"x "},{"type":"link","target":"ftp://e.com","children":[{"type":"text","text":"ftp://e.com"}]},{"type":"text","text":" end"}]}]",
+      ]
+    `)
+  })
 })
 
 describe('parseMarkdown', () => {
@@ -2750,7 +2800,7 @@ describe('description list parsing', () => {
 
     const children = dl.children!
     const htmlChildren = children.filter(
-      (c: any) => c.tag === 'dt' || c.tag === 'dd'
+      c => c.type === RuleType.htmlBlock && (c.tag === 'dt' || c.tag === 'dd')
     )
     expect(htmlChildren.length).toBe(6)
     expect((htmlChildren[0] as MarkdownToJSX.HTMLNode).tag).toBe('dt')
@@ -8301,30 +8351,32 @@ describe('text normalization edge cases', () => {
 describe('forward reference resolution: definitions may appear anywhere in the document, including after their first use inside nested containers, so every inline parse context sees the complete refs collection', () => {
   function findLinks(
     nodes: MarkdownToJSX.ASTNode[]
-  ): { target: string; text: string }[] {
-    const out: { target: string; text: string }[] = []
+  ): { target: string | null; text: string | undefined }[] {
+    const out: { target: string | null; text: string | undefined }[] = []
     const walk = (ns: MarkdownToJSX.ASTNode[]) => {
-      for (const n of ns as any[]) {
-        if (!n || typeof n !== 'object') {
-          continue
-        }
+      for (const n of ns) {
         if (n.type === RuleType.link) {
-          out.push({ target: n.target, text: n.children?.[0]?.text })
+          const first = n.children[0]
+          out.push({
+            target: n.target,
+            text: first?.type === RuleType.text ? first.text : undefined,
+          })
         }
-        if (Array.isArray(n.children)) {
+        if ('children' in n && Array.isArray(n.children)) {
           walk(n.children)
         }
-        if (Array.isArray(n.items)) {
+        if (
+          n.type === RuleType.orderedList ||
+          n.type === RuleType.unorderedList
+        ) {
           for (const item of n.items) {
             walk(item)
           }
         }
-        if (Array.isArray(n.header)) {
+        if (n.type === RuleType.table) {
           for (const cell of n.header) {
             walk(cell)
           }
-        }
-        if (Array.isArray(n.cells)) {
           for (const row of n.cells) {
             for (const cell of row) {
               walk(cell)

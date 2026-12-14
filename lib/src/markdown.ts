@@ -1668,7 +1668,7 @@ function generateReferenceKey(state: CompilerState): string {
   return `ref${state.referenceIndex++}`
 }
 
-function compileAttributes(attrs: Record<string, any>): string {
+function compileAttributes(attrs: Record<string, unknown>): string {
   return Object.entries(attrs || {})
     .map(([key, value]) => {
       const attrName = key === 'className' ? 'class' : key

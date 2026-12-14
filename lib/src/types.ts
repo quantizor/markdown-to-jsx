@@ -335,6 +335,7 @@ declare namespace MarkdownToJSX {
   export interface HTMLNode {
     type: typeof RuleType.htmlBlock
     /** Parsed HTML attributes */
+    // biome-ignore lint/suspicious/noExplicitAny: public AST contract, consumers read attribute values as any; narrowing to unknown is a breaking type change
     attrs?: Record<string, any>
     /** Parsed child nodes (always parsed, even for verbatim blocks) */
     children?: ASTNode[] | undefined
@@ -368,6 +369,7 @@ declare namespace MarkdownToJSX {
   export interface HTMLSelfClosingNode {
     type: typeof RuleType.htmlSelfClosing
     /** Parsed HTML attributes */
+    // biome-ignore lint/suspicious/noExplicitAny: public AST contract, consumers read attribute values as any; narrowing to unknown is a breaking type change
     attrs?: Record<string, any>
     /** @internal Whether this is a closing tag */
     _isClosingTag?: boolean

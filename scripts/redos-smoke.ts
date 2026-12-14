@@ -22,6 +22,14 @@ const cases: Array<{ name: string; input: string; budgetMs?: number }> = [
     input: `${'<div>'.repeat(200)}x${'</div>'.repeat(200)}`,
   },
   {
+    name: 'long-paragraph-sparse-candidates',
+    input: `${'lorem ipsum dolor '.repeat(20_000)}*x*`,
+  },
+  {
+    name: 'long-paragraph-email-clamps',
+    input: `${'word '.repeat(14)}a@b `.repeat(4000),
+  },
+  {
     name: 'gfm-spec',
     input: fs.readFileSync(path.join(root, 'lib/src/gfm-spec.md'), 'utf8'),
     budgetMs: 2000,

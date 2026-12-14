@@ -23,7 +23,7 @@ import remarkGfm from 'remark-gfm'
 import remarkRehype from 'remark-rehype'
 import SimpleMarkdown from 'simple-markdown'
 
-const { version: latestVersion } = JSON.parse(
+const { version: latestVersion }: { version: string } = JSON.parse(
   fs.readFileSync(
     require.resolve('markdown-to-jsx-latest/package.json'),
     'utf8'
@@ -42,7 +42,6 @@ const largeFixture = fs.readFileSync(
   'utf8'
 )
 
-// @ts-expect-error - rehype-react types may be incomplete
 const production = { Fragment: prod.Fragment, jsx: prod.jsx, jsxs: prod.jsxs }
 
 const rehypeProcessor = remark()
@@ -73,10 +72,17 @@ const SIGNIFICANT_CHANGE_PERCENT = 2
 
 interface Test {
   name: string
-  fn: (input: any) => any
+  fn: (input: string) => unknown
 }
 
-const parseTests = [
+interface Baseline {
+  results: Record<string, Pick<Benchmark, 'hz' | 'name'>[]>
+}
+
+const enabledTests = (tests: (Test | false)[]) =>
+  tests.filter((test): test is Test => test !== false)
+
+const parseTests = enabledTests([
   {
     name: 'markdown-to-jsx (next) [parse]',
     fn: input => parser(input),
@@ -101,9 +107,9 @@ const parseTests = [
     name: 'marked [parse]',
     fn: input => marked.parse(input, {}),
   },
-].filter(Boolean) as Test[]
+])
 
-const jsxTests = [
+const jsxTests = enabledTests([
   {
     name: 'markdown-to-jsx (next) [jsx]',
     fn: input => compiler(input),
@@ -131,9 +137,9 @@ const jsxTests = [
     name: 'Bun.markdown [jsx]',
     fn: input => Bun.markdown.react(input),
   },
-].filter(Boolean) as Test[]
+])
 
-const htmlTests = [
+const htmlTests = enabledTests([
   (isAll || isHtml) && {
     name: 'markdown-to-jsx (next) [html]',
     fn: input => htmlCompiler(input),
@@ -150,7 +156,7 @@ const htmlTests = [
     name: 'markdown-it [html]',
     fn: input => mdIt.render(input),
   },
-].filter(Boolean) as Test[]
+])
 
 async function setupBenchmark() {
   const evals = suite
@@ -172,7 +178,7 @@ async function setupBenchmark() {
   }
 
   evals
-    .addInput('1kB markdown string', ['_Hello_ **world**!'])
+    .addInput('18B markdown string', ['_Hello_ **world**!'])
     .addInput('27kB markdown string', [fixture])
     .addInput('211kB markdown string', [largeFixture])
     .on('start', () => {
@@ -193,7 +199,7 @@ async function setupBenchmark() {
       console.log(`Fastest is ${suite.filter('fastest').map('name')}`)
       console.log(suite.table.toString())
 
-      const filteredResults: Record<string, any[]> = {}
+      const filteredResults: Record<string, Benchmark[]> = {}
       if (suite._results) {
         Object.entries(suite._results).forEach(([functionName, benchmarks]) => {
           if (functionName.includes('markdown-to-jsx (next)')) {
@@ -219,7 +225,9 @@ async function setupBenchmark() {
       const baselinePath = path.join(import.meta.dirname, 'bench.baseline.json')
       if (fs.existsSync(baselinePath) && !shouldUpdateSnapshot) {
         try {
-          const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'))
+          const baseline: Baseline = JSON.parse(
+            fs.readFileSync(baselinePath, 'utf8')
+          )
 
           console.log('\n=== Performance vs Baseline ===')
 
@@ -237,7 +245,7 @@ async function setupBenchmark() {
                     if (benchmark?.name && benchmark.hz) {
                       const baselineBenchmarks = baseline.results[functionName]
                       const baselineBenchmark = baselineBenchmarks?.find(
-                        (b: any) => b.name === benchmark.name
+                        b => b.name === benchmark.name
                       )
 
                       if (baselineBenchmark?.hz) {
@@ -259,7 +267,7 @@ async function setupBenchmark() {
                         const resetCode = isSignificant ? '\u001b[39m' : ''
 
                         const displayName = benchmark.name
-                          .replace(' for inputs 1kB markdown string', ' (1kB)')
+                          .replace(' for inputs 18B markdown string', ' (18B)')
                           .replace(
                             ' for inputs 27kB markdown string',
                             ' (27kB)'

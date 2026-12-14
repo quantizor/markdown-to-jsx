@@ -132,10 +132,22 @@ Shared across every renderer unless noted.
 | `sanitizer`                     | `function`                    | built-in | Replace URL scheme sanitization. Signature `(value, tag, attribute)`.             |
 | `slugify`                       | `function`                    | built-in | Replace heading id generation from plain text content. Duplicate ids still get `-1`, `-2`, … suffixes. |
 | `tagfilter`                     | `boolean`                     | `true`   | Escape leading `<` on GFM's `script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`, plus the page-wide `base`, `body`, `html`, `link`, `meta`; keep any body and closer as inert text; allowed nested tags still render; a written tag that `overrides` renames to a component or another tag (even a filtered one) renders as mapped, while a props-only override leaves it escaped. |
-| `wrapper`                       | `string \| component \| null` | `'div'`  | Element wrapping multiple children. `null` returns an array (a string in HTML output). Every output except markdown. |
+| `wrapper`                       | `string \| component \| null` | `'div'`  | Element wrapping multiple children; the default is `'span'` under `forceInline` (native: `View`, `Text`). `null` returns an array (a string in HTML output). Every output except markdown. |
 | `wrapperProps`                  | `object`                      | -        | Props for that wrapper. Every output except markdown.                             |
 
 React Native adds `styles`, `onLinkPress`, and `onLinkLongPress`.
+
+Markdown output adds `useReferenceLinks` (write each link and image as a numbered reference, definitions appended at the end) and `useSetextHeaders` (write level 1 and 2 headings as `===` and `---` underlines), both `false` by default:
+
+```ts
+import { compiler } from 'markdown-to-jsx/markdown'
+
+compiler('# Title\n\nSee [docs](https://example.com).', {
+  useReferenceLinks: true,
+  useSetextHeaders: true,
+})
+// "Title\n=====\n\nSee [docs][ref1].\n\n[ref1]: https://example.com"
+```
 
 ## Overrides
 
@@ -303,10 +315,10 @@ Node shapes worth knowing:
 - `codeBlock` `{ lang, text, attrs? }`
 - `orderedList` `{ items, start? }` / `unorderedList` `{ items }`, where `items` is an array of node arrays
 - `table` `{ header, cells, align }`
-- `htmlBlock` `{ tag, attrs?, children?, text? }`, content always parsed into `children`, with `text` holding the content's source
+- `htmlBlock` `{ tag, attrs?, children?, text? }`, content always parsed into `children`; `text` (the content's source) is deprecated and leaves in a future major
 - `htmlSelfClosing` `{ tag, attrs? }`, `htmlComment` `{ text }`, where `text` holds the delimiters for a block-level comment, processing instruction, CDATA section, or declaration such as `<!doctype html>`, and only the inner text for an inline comment
 - `text` `{ text }`, `codeInline` `{ text }`, `textFormatted` `{ tag, children }`
-- `link` `{ target, title?, children }`, `image` `{ target, alt?, title? }`
+- `link` `{ target, title?, children }`, `image` `{ target, alt?, title? }`, where `target` is `string | null`: `null` when the sanitizer rejected the URL, and then React omits `href` and `src` while the html compiler omits `href` and writes `src=""`
 - `gfmTask` `{ completed }`, `footnoteReference` `{ target, text }`, `frontmatter` `{ text }`
 - `breakLine`, `breakThematic`, `ref`, `footnote`
 

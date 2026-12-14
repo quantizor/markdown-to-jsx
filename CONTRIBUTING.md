@@ -2,77 +2,48 @@
 
 First, welcome and thanks so much for your interest in helping to make this library the best it can be!
 
-markdown-to-jsx v9 is a ground-up rewrite of the library to enable highest performance and 100% GFM+CommonMark specification compliance. Here are some general guidelines of what this library looks to solve:
+markdown-to-jsx is a CommonMark and GFM markdown parser with six outputs: React, React Native, Solid, Vue, HTML, and markdown. Its priorities, in order:
 
-- Smallest possible bundle size (a challenge given the complexity of the spec)
-- Highly configurable
-- Support rendering arbitrary HTML in markdown
+1. Correctness: output that follows the CommonMark and GFM specs and stays safe on untrusted input. The few places it knowingly differs from the specs are listed under "Known spec deviations" in [BACKLOG.md](BACKLOG.md).
+2. Speed.
+3. Small bundle size.
+
+## Before you open a PR
+
+1. Use [bun](https://bun.com) for everything (`bun install`, `bunx`), not npm.
+2. Run `bun run hooks:install` once after cloning, so every commit runs the quality checks first.
+3. Run `CI=1 bun run verify` and make sure it passes.
+4. Add a changeset for any change a user would notice: run `bunx changeset` and describe the change in plain words.
+5. Give the PR a [conventional commit](https://www.conventionalcommits.org/) title, such as `fix: keep list numbering after a code block`.
 
 ## Writing a PR
 
-A good pull request should include a description of the change, any relevant links (security advisories, reproduction sandbox, github issue), and at least one test. We're not aiming for 100% coverage, but try to add tests for the various angles that your code might be hit from including unhappy paths.
+A good pull request includes a description of the change and any relevant links (security advisories, a reproduction sandbox, the GitHub issue).
+
+Every fix comes with a regression test in all six output suites, not only the one where the bug showed up, so the outputs can't quietly drift apart. Test the unhappy paths too. The whole suite has to stay above the coverage floor, which `bun test --coverage` reports.
 
 ## Creating a New Integration
 
-To add support for a new output format (e.g., Vue, Svelte, etc.), follow these steps:
-
-### 1. Create the Entry Point
-
-Create a new entry point file in `src/` that follows the same pattern as existing integrations (`react.tsx`, `html.ts`, `native.tsx`, `solid.tsx`). The file should export:
-
-- `parser` - The markdown parser
-- `compiler` - The compiler function
-- `astTo{Output}` - Function to convert AST to the target format
-- `RuleType` - Type definitions
-- Common utilities (`sanitizer`, `slugify`)
-- A default `Markdown` component (if applicable for the framework)
-
-### 2. Update Build Configuration
-
-- Add the entry point to `bunup.config.ts`
-- Add exports to `package.json` for both ESM and CommonJS formats
-
-### 3. Add Dependencies
-
-For integrations that require a view library:
-
-- Add the library as an **optional peer dependency** with permissive version ranges
-- Add it as a **dev dependency** for testing
-
-### 4. Support Options
-
-- Support every option that makes sense for the output format
-- For unsupported options, mark them as `optional & never` in the TypeScript type definition
-- Document unsupported options in the README
-
-### 5. Add to Metrics and Profile
-
-Add the new target to `TARGETS` in `scripts/metrics-targets.ts` so it can be benchmarked and profiled for performance analysis.
-
-### 6. Documentation
-
-- Add the new entry point to the README.md entry points section
-- Document any format-specific option customizations
-- Include usage examples
-
-### 7. Testing
-
-- Research current-year best practices for the output format
-- Start with comprehensive tests (TDD approach)
-- Bring in testing helpers like `@testing-library/*` if needed
-- Test all happy and unhappy paths
+To add a new output format (Svelte, for example), follow the checklist in [specs/compilers.md, "Adding an output compiler"](specs/compilers.md#adding-an-output-compiler).
 
 ## Adding a New Language
 
-Using Cursor or equivalent, run `/i18n <language>` in plan mode (e.g., `/i18n Spanish`). This automates the entire translation workflow including research, file creation, and validation. Review and approve the plan before execution.
+We add languages in order of how many people speak them worldwide, following [Ethnologue's list](https://www.ethnologue.com/insights/most-spoken-language/): English, Mandarin Chinese, Hindi, Spanish, Arabic. The next language to add is the first one on that list without a folder under `lib/src/i18n/`.
 
-**Language Ordering:** Languages must be ordered by total number of speakers globally (English first, then by descending speaker count). According to Ethnologue 2025 data ([source](https://www.ethnologue.com/insights/most-spoken-language/)):
+A new language lives in its own folder, `lib/src/i18n/<lang>/`, with four files:
 
-1. English (1.5B speakers)
-2. Mandarin Chinese (1.2B speakers)
-3. Hindi (609M speakers)
-4. Spanish (558M speakers)
-5. Standard Arabic (335M speakers)
+- `README.md`, a translation of `lib/README.md`
+- `default-template.md`
+- `gfm-spec.md`
+- `markdown-spec.md`
+
+Then:
+
+1. Add the language to `lib/src/i18n/languages.ts`, and translate the demo site's labels in `lib/src/i18n/ui-strings.ts`.
+2. Write a style guide at `standards/i18n-<lang>.md`: the dialect and tone, how each technical term is translated, and how to format numbers and headings. The Hindi and Chinese guides in `standards/` are good models.
+3. In code examples, keep API names and package names in English, and translate the text, comments, and example markdown.
+4. Run `bun run validate-i18n` and make sure it passes.
+5. Add a patch changeset for the new language.
 
 ## Cutting a release
 

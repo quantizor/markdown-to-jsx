@@ -15,6 +15,7 @@ Purpose: renderer-agnostic AST logic in `lib/src/utils.ts`, called by every comp
 - A heading `id` that is empty or whitespace-only (a heading whose slug is empty, such as `# !!!`) is omitted: react, solid, vue, and html write no `id` attribute. Native writes no heading id and markdown has no id syntax.
 - `extractFootnoteEntries` returns `{ identifier, footnote }` for every refs key starting with `^`; compilers render the identifier with the caret sliced off.
 - `alertHeaderNode` builds the `<header>` HTML node holding a GFM alert's label, which every compiler renders inside the alert blockquote.
+- Every `compiler` strips one leading byte order mark before parsing (rule and call sites: specs/parser.md, "Input preparation").
 - `validateCompilerArgs` (JSX compilers) throws when the markdown is not a string or `overrides` is not a plain object; callers keep the `NODE_ENV` guard at the call site.
 
 When a node sits deeper than `MAX_RENDER_DEPTH` (lib/src/constants.ts), the compiler writes the node's text in its place, or nothing when the node has no text:
@@ -22,6 +23,8 @@ When a node sits deeper than `MAX_RENDER_DEPTH` (lib/src/constants.ts), the comp
 - react, native, solid, vue: as a string
 - html: HTML-escaped
 - markdown: escaped as markdown text (`compileText`)
+
+Custom rules:
 
 - The `renderChildren` a `renderRule` receives continues the current depth in every compiler, so the limit bounds a custom rule's output too.
 
@@ -37,6 +40,8 @@ When the first segment of a `get` path misses, `valueIgnoringCase` (issue #248, 
 - a key already all lowercase: nothing more
 - a lowercase copy that has a value: that value
 - a key starting with an ASCII uppercase letter: the first `for...in` key equal to it ignoring case, scanned rather than indexed so a key added later is seen; candidates must match its length and first letter in either case, or start with a non-ASCII character (the Kelvin sign lowercases to `k`)
+
+Lookup helpers:
 
 - `lowerAsciiIfNeeded` allocates only when the key holds an ASCII uppercase letter, so the common lowercase lookup allocates nothing.
 - `getTag` reads a string override or an object's `component`; `getOverrideProps` reads an object's `props`.
@@ -73,6 +78,8 @@ When `stripVerbatim` walks re-parsed nodes, an HTML block node:
 - has later siblings: is cleared, since the siblings already carry the bled content
 - has a bled tail of closing tags only (`</dd></dl>`): is cleared
 - any other: is cleared, which stops re-parse recursion
+
+Re-parse check:
 
 - `reparsedToItself(nodes, source)` is true when the last node stayed verbatim over the whole source (`_reparseSource`, else `_rawOuter`), which an opener the tag parser rejects causes (`<div </div>'`); the compiler then writes the source as text instead of re-parsing forever.
 
@@ -176,8 +183,19 @@ When `astToHTML` chooses a wrapper, it:
 - `forceWrapper`, `forceInline` with a wrapper set, or more than one non-ref node with a wrapper set: wraps in the string wrapper, else `span` under `forceInline`, else `div`
 - `forceInline`, or `forceWrapper` with a caller-set string wrapper, and exactly one paragraph: writes the paragraph's children without `<p>`
 
+Wrapper props:
+
 - `wrapperProps` values pass through the sanitizer with the wrapper tag and prop name; nullish or rejected values are dropped.
-- `compiler` auto-selects a wrapper only when `wrapper` is undefined (`div` for several nodes or `forceWrapper`, `span` for one node under `forceInline`), and sets `wrapperWasAutoSet` so `astToHTML` treats it as not caller-set.
+
+When `compiler` parses the source, it:
+
+- `forceInline` set: parses the whole source as one inline run (`parse.parseMarkdown` with `inline: true` and a fresh refs map), the parse react's `compile` makes under `forceInline`; the inline-mode reference pre-pass (specs/parser.md, "Reference definitions") fills the map from the whole source first, so `[a][1]` resolves against a `[1]: /u` line later in the source, and that definition line stays in the output as text
+- `forceInline` unset: block-parses with `parse.parser`, with no block-or-inline check on the source (BACKLOG.md, "Renderer drift")
+
+When `compiler` gets an undefined `wrapper`, it:
+
+- more than one non-ref node (any node but footnote, ref, and `refCollection`), `forceWrapper`, or `forceInline` with any non-ref node: sets the wrapper to `span` under `forceInline`, else `div`, and sets `wrapperWasAutoSet` so `astToHTML` treats the wrapper as not caller-set
+- one non-ref node or none, with neither option set, or no non-ref node under `forceInline`: leaves `wrapper` undefined, so `astToHTML` writes no wrapper (`''` under `forceInline` compiles to `""`; whitespace-only source is a text node and gets the `span`)
 
 ## markdown
 
@@ -208,6 +226,8 @@ When `compileHeading` writes a heading, it writes:
 - `useSetextHeaders` and level 1 or 2: the content over a `===` or `---` underline as long as the content
 - `enforceAtxHeadings === false`: `#` marks with no space after them
 - otherwise: `#` marks, a space, the content
+
+Heading text:
 
 - `LINE_BREAK_R` runs only when `indexOf('\n')` finds a newline; a line break and its surrounding spaces become one space.
 - `escapeClosingSequence` backslash-escapes a final `#` run after a space (or at the start), ignoring trailing spaces and tabs, since a parser drops it as a closing sequence.
@@ -274,7 +294,7 @@ When `compileTextFormatted` writes a node, it writes:
 
 Purpose: build React elements (`lib/src/react.tsx`).
 
-- `declare namespace h` types every intrinsic element through React's JSX definitions: TypeScript resolves the JSX namespace from the factory (`h.JSX`) before the global one, which `@types/react` 19 no longer declares. It emits nothing.
+- `declare namespace h` types every intrinsic element through React's JSX definitions: TypeScript resolves the JSX namespace from the factory (`h.JSX`) before the global one, which `@types/react` 19 does not declare. It emits nothing.
 - `REACT_ELEMENT_TYPE` is the `$$typeof` symbol read from the installed runtime's own element (`react.element` in React 18, `react.transitional.element` in 19), narrowed with `supportsRawElements` (lib/src/runtime-probe.ts, kept outside react.tsx so react.spec.tsx can call it without widening the entry's exports). A probe that throws leaves it null.
 - `supportsRawElements` accepts an object whose `$$typeof` is a symbol and that has no own `constructor`: Preact (and preact/compat, which copies React's `$$typeof`) stamps every vnode with one, React never does.
 
@@ -282,6 +302,8 @@ When `createRawElement` builds an element, it:
 
 - `REACT_ELEMENT_TYPE` is set: hand-builds the element object, skipping `createElement`'s validation, key and ref extraction, defaultProps merge, and dev freezing, and always includes `_store`, `_debugStack`, `_debugTask` (React's dev reconciler throws without `_store`; the RSC Flight server warns when the debug fields are undefined, and `null` satisfies its `!== undefined` check), since the library build strips dev branches
 - `REACT_ELEMENT_TYPE` is null (Preact behind a `react` alias): delegates to the runtime's `createElement`, with a props object the caller owns
+
+Element factories and context:
 
 - `h` (custom pragma factory) receives JSX-ready props; with overrides it merges `override.props`, combines class names with `cx`, and drops children on a void tag, since an override can make a tag void and React throws on its children. Without a custom `createElement` it goes through `createRawElement`.
 - `hJsx` (HTML block and self-closing cases only) drops handler source and runs `_compilePropsJsx` on props before `h`; other elements never hold embedded JSX strings, so they skip that loop. A `children` string becomes the child when the element has no content, unless `dangerouslySetInnerHTML` is set.
@@ -298,6 +320,8 @@ When `render` meets an HTML block, it:
 - is verbatim and holds a type 1 tag: injects the raw source with `dangerouslySetInnerHTML`
 - is verbatim and re-parses to only its own tag (optionally an empty body): renders an empty element, or the parser's children
 - is any other verbatim block: re-parses `_reparseSource`, else the raw source, with `tagfilter: true`, runs `stripVerbatim`, splits at its own closer (`findOwnCloseInAST`), and returns the element and trailing siblings in one keyed Fragment; with `_rawOuter` the parsed nodes render directly
+
+Self-closing tags, code blocks, and `createRenderer`:
 
 - `render` htmlSelfClosing escapes a filtered tag into a `span` when the filter is on.
 - Code block: the entity-decoded language becomes `className` `language-<lang> lang-<lang>`.
@@ -356,6 +380,8 @@ When `renderInlineHost` renders a paragraph, heading, emphasis, or Text-mapped H
 - a child is an image or view: renders a View that groups inline runs into Text and lays blocks out as siblings, forwarding every prop and carrying the text style onto the runs
 - unless the tag is overridden: emits the override as is, since a custom component can hold any child
 
+Styles, tag mapping, and element factories:
+
 - The precomputed inline style is swapped into the per-node props literal; an identity guard keeps a `style` key out when nothing merges.
 - `VIEW_TAGS` (a Set) names the HTML containers that need View layout, plus `input`. It differs on purpose from `BLOCK_TAGS` in parse.ts, which drives block parsing and includes document and metadata tags that must never become Views.
 - `mapsToNativeView`: View-mapped tags and type 1 tags map to a View. `mapHtmlTagToNativeComponent` maps `img` to `Image`, View-mapped tags to `View`, everything else to `Text`, memoized process-wide in `NATIVE_COMPONENT_CACHE` (capped at 1000 entries against input that mints unique tag spellings, then recomputed).
@@ -400,3 +426,18 @@ When `astToNative` returns, it returns:
 - Rest props on the component: react and vue pass them to the wrapper; solid reads them from `props` at memo time with `children` and `options` removed.
 - native cannot express `<sup>` (Unicode superscript), a checkbox input (a drawn box), or margin collapsing (`withoutTrailingMargin`); its links carry `onPress` and `onLongPress`, and images carry `source: { uri }` and `accessibilityLabel`.
 - html and markdown apply overrides as tag renames plus props; `HTMLOptions` excludes `createElement` and redefines `wrapperProps` with string, number, and boolean values; markdown ignores `createElement`, `wrapper`, `wrapperProps`, and `forceWrapper`.
+
+## Adding an output compiler
+
+Purpose: ship a new output as its own entry point, built and tested like the existing six.
+
+When adding an output compiler `<name>`, the change carries:
+
+- source: `lib/src/<name>.ts` (or `.tsx`) exporting `parser`, `compiler`, an AST converter (`astToJSX` for react, solid, and vue; `astTo<Name>` otherwise), `RuleType`, the `MarkdownToJSX` types, and `sanitizer` and `slugify` (every entry but markdown); a component target also exports a default `Markdown`, a `MarkdownProvider`, and the provider's options handle (`MarkdownContext` in react, native, and solid; the `MarkdownOptionsKey` injection key in vue); renderer-agnostic logic goes in `lib/src/utils.ts`
+- options: every option that applies is supported; the entry's option type drops each unsupported one with `Omit<MarkdownToJSX.Options, ...>` (`HTMLOptions`, `SolidOptions`, `VueOptions`), and the "All Options" table in lib/README.md names the outputs each option applies to
+- build: an entry in `lib/bunup.config.ts`, an `exports` key in `lib/package.json` (`import` and `require`, each with `types` and `default`), and entries in `lib/tsconfig.typecheck.json`, the `lib` workspace of `knip.jsonc`, and (for a framework target) a lint-domain override in `biome.jsonc`
+- peer: a view library is an optional peer (`peerDependencies` with a permissive range, `peerDependenciesMeta.<pkg>.optional`) and a `devDependencies` entry
+- gates: a `TARGETS` row in `scripts/metrics-targets.ts`; an `OUTPUTS` row in `scripts/emit-selfcheck.ts` for a string-serializable output; in `lib/src/security-parity.spec.ts`, a row in each per-compiler `it.each` table and an `it` in the per-compiler block of describe 'security sink parity' (one per compiler, run for every `CASES` entry), and a `SINKS` entry in `scripts/html-fuzz.ts`; the entry added to the import pattern `scripts/llms-snippets.ts` executes, when its lib/llms.txt snippets run under `bun -e` from lib/ (fences importing any other entry are skipped)
+- harnesses: a DOM framework target gets a `<name>-root` container in browser/index.html, a mount over `outs('<name>-root')` in browser/src/index.ts (as solid and vue are mounted), and a `RENDERERS` entry in browser/tests/renderers.spec.ts; a React Native target renders the corpus in native/App.tsx (specs/harnesses.md)
+- tests: the compiler's own spec, written first, plus the assertion every existing regression carries per AGENTS.md, "Compiler parity"; testing helpers are `devDependencies`
+- docs: the entry-point section and option notes in lib/README.md, mirrored to `lib/src/i18n/{en,hi,zh}/README.md` (AGENTS.md, "Internationalization"); the entry-point table in lib/llms.txt; the compiler count, "Compiler parity", and "Key library files" in AGENTS.md; a section and a "Renderer parity" row in this spec
