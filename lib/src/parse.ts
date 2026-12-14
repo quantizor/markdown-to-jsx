@@ -3802,6 +3802,7 @@ function scanHtmlBlock(
       if (
         nlp < rawEnd6 &&
         s.charCodeAt(nlp) === $.CHAR_LT &&
+        isBlank(s, closeAbs, closeLe) &&
         __parseHtmlTag(s, nlp)
       ) {
         useInHtmlBounds = isCleanBlock = true

@@ -2416,6 +2416,13 @@ describe('regression #881 - trailing text after a nested HTML element', () => {
     `)
   })
 
+  it('regression #927 - text after a closing tag is kept when the next line starts an HTML block', () => {
+    expect(compiler('<p>A</p>T\n<ul><li>x</li></ul>')).toMatchInlineSnapshot(`
+      "<p>A</p>T
+      <ul><li>x</li></ul>"
+    `)
+  })
+
   describe('strips dangerous raw HTML attributes', () => {
     it('removes on* handlers and dangerous URLs while keeping safe attributes', () => {
       expect(compiler('<div onclick="alert(1)">hi</div>')).toBe(

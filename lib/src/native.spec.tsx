@@ -1929,6 +1929,14 @@ describe('regression #881 - trailing text after a nested HTML element', () => {
     )
   })
 
+  it('regression #927 - text after a closing tag is kept when the next line starts an HTML block', () => {
+    expect(
+      serialize(compiler('<p>A</p>T\n<ul><li>x</li></ul>'))
+    ).toMatchInlineSnapshot(
+      `"<Text>A</Text><Text>T </Text><View><View><Text>x</Text></View></View>"`
+    )
+  })
+
   const mixedBlocks: [string, string][] = [
     ['paragraphs around text', '<div>\n<p>a</p>\nx\n<p>b</p>\n</div>'],
     ['paragraph then text', '<div>\n<p>a</p>\nx\n</div>'],
