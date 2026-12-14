@@ -224,6 +224,44 @@ describe('markdown compiler', () => {
     })
   })
 
+  describe('forceInline', () => {
+    it('writes forceInline source as is, since markdown has no wrapper element to choose and its options exclude wrapper and forceWrapper', () => {
+      expect(compiler('a *b*', { forceInline: true })).toBe('a *b*')
+    })
+
+    it('writes forceInline source with its blank lines and block syntax as parsed blocks, with reference and footnote definitions moved first, since markdown does not parse forceInline source as one inline run', () => {
+      expect(
+        [
+          'a *b*\n\nc',
+          '# h',
+          '- a\n- b',
+          '> q',
+          '[a][1]\n\n[1]: http://x',
+          'x[^1]\n\n[^1]: note',
+        ].map(source => compiler(source, { forceInline: true }))
+      ).toEqual([
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[1]: http://x\n\n[a](http://x)',
+        '[^1]: note\n\nx[^1]',
+      ])
+    })
+
+    it('writes forceInline source without its leading byte order mark, as it does for block source, and keeps a second one as a character reference', () => {
+      expect(
+        [
+          '\u{FEFF}a *b*',
+          '\u{FEFF}# h',
+          'a \u{FEFF}b',
+          '\u{FEFF}\u{FEFF}a',
+          '\u{FEFF}',
+        ].map(source => compiler(source, { forceInline: true }))
+      ).toEqual(['a *b*', '# h', 'a \u{FEFF}b', '&#xFEFF;a', ''])
+    })
+  })
+
   describe('code', () => {
     it('should compile inline code', () => {
       const ast: MarkdownToJSX.CodeInlineNode = {
@@ -1008,7 +1046,10 @@ describe('markdown compiler', () => {
     })
 
     it('should handle unknown node types gracefully', () => {
-      const ast = { type: 999, unknown: 'property' } as any
+      const ast = {
+        type: 999,
+        unknown: 'property',
+      } as unknown as MarkdownToJSX.ASTNode
       expect(markdown(ast)).toBe('')
     })
   })

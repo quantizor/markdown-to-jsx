@@ -496,6 +496,19 @@ const ast = parser('Hello world\n===========')
 const normalizedMarkdown2 = astToMarkdown(ast)
 ```
 
+Two options change how the markdown is written:
+
+- `useReferenceLinks` (default `false`) writes links and images as reference links. Each link or image gets its own numbered definition at the end of the document.
+- `useSetextHeaders` (default `false`) writes level 1 and 2 headings as text underlined with `=` or `-`. Levels 3 to 6 keep their `#`.
+
+```typescript
+compiler('# Title\n\nSee [the docs](https://example.com).', {
+  useReferenceLinks: true,
+  useSetextHeaders: true,
+})
+// 'Title\n=====\n\nSee [the docs][ref1].\n\n[ref1]: https://example.com'
+```
+
 A code block or code span whose contents would be unsafe read as raw HTML or a link is written as `<pre><code>` or `<code>` with entities, because another renderer can read the markup around it as raw HTML. A browser shows the same characters, and other code keeps its fence or backticks. Control characters in link and image addresses are written percent-encoded (`%01`), so the output reads the same way when parsed again.
 
 ### Library Options
@@ -522,7 +535,9 @@ A code block or code span whose contents would be unsafe read as raw HTML or a l
 | `slugify`                       | `function`                    | built-in | Custom slug generation for heading IDs. See [slugify](#optionsslugify) for details.                                               |
 | `optimizeForStreaming`          | `boolean`                     | `false`  | Suppress rendering of incomplete markdown syntax for streaming. See [Streaming Markdown](#streaming-markdown) for details.        |
 | `tagfilter`                     | `boolean`                     | `true`   | Escape dangerous HTML tags (`script`, `iframe`, `style`, etc.) so raw HTML cannot run scripts or take over the page.              |
-| `wrapper`                       | `string \| component \| null` | `'div'`  | Wrapper element for multiple children (every output except markdown). See [wrapper](#optionswrapper) for details.                 |
+| `useReferenceLinks`             | `boolean`                     | `false`  | Write links and images as reference links, each with its own numbered definition at the end (markdown output only).              |
+| `useSetextHeaders`              | `boolean`                     | `false`  | Write level 1 and 2 headings underlined with `=` or `-` instead of `#` (markdown output only).                                    |
+| `wrapper`                       | `string \| component \| null` | `'div'`  | Wrapper element for multiple children (every output except markdown; `'span'` when `forceInline` is set). See [wrapper](#optionswrapper) for details. |
 | `wrapperProps`                  | `object`                      | -        | Props for wrapper element (every output except markdown). See [wrapperProps](#optionswrapperprops) for details.                   |
 
 #### options.createElement
@@ -828,7 +843,7 @@ The original function is available as a library export called `slugify`.
 
 #### options.wrapper
 
-When there are multiple children to be rendered, the compiler will wrap the output in a `div` by default. You can override this default by setting the `wrapper` option to either a string (React Element) or a component.
+When there are multiple children to be rendered, the compiler will wrap the output in a `div` by default, or a `span` when `forceInline` is set. With `forceInline`, the HTML compiler wraps a single child in that `span` too. You can override this default by setting the `wrapper` option to either a string (React Element) or a component.
 
 ```tsx
 const str = '# Heck Yes\n\nThis is great!'

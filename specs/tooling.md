@@ -1,6 +1,6 @@
 # Tooling
 
-Build, quality gates, measurement, release, and generator scripts. Wave contents of verify, the pre-commit contract, and the harness commands are in AGENTS.md ("Git and process", "Repository configuration"); benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md. This spec holds the mechanisms behind them.
+Build, quality gates, CI, measurement, release, and generator scripts: the mechanisms behind the commands and rules in AGENTS.md ("Git and process", "Repository configuration"). Benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md.
 
 ## Build
 
@@ -27,13 +27,31 @@ When a build finishes, it fails:
 
 ## verify
 
-Purpose: one quality gate shared by local runs, CI, and the pre-commit hook (`scripts/verify`).
+Purpose: one quality gate shared by local runs, CI, and the pre-commit hook (`bun run verify`, scripts/verify).
+
+When verify runs, it runs each wave after the previous one passes, and a wave fails when any of its jobs fails:
+
+- wave 0: Biome with `--write --unsafe`, then the Biome audit below
+- wave 1a, in parallel: knip, typecheck (lib/tsconfig.typecheck.json: the library entry points and every `src/**/*.spec.ts(x)`), validate-i18n, `bun test --coverage` read by scripts/check-coverage.ts, redos-smoke, html-fuzz
+- wave 1b: scaling-smoke alone, so CPU contention from the other checks does not move its verdict
+- wave 2: build
+- wave 3, in parallel: typecheck:harness (benchmarks, browser, native, and site against lib/dist exports), emit-selfcheck in dev and in production, prod-strip-check, hermetic-dist, llms-snippets
+
+Wave details:
 
 - Wave 0 (Biome) is the only job that writes to the tree; later waves read only.
 - The Biome audit compares `git diff HEAD` after Biome against a snapshot taken before it (`pre_biome_diff`), so a local run with unrelated edits in flight reports only what Biome rewrote. Under `CI` a rewrite fails; locally it prints and continues.
 - `now_ms` uses python3, since macOS `date` has no `%N`.
 - The test job runs `bun test --coverage` under a 10 s CPU-time ceiling (`ulimit -S -t 10`, a soft limit only, since Linux sends SIGKILL rather than SIGXCPU when the hard limit equals it) into a file, then `scripts/check-coverage.ts` reads that file. A CPU ceiling catches an infinite loop at any machine load, where a wall-clock timeout also fires when the machine is merely busy; Bun's per-test timeout catches an async hang, which burns no CPU. Exit 152 (SIGXCPU) is reported as the ceiling.
-- `typecheck:harness` runs in wave 3 because browser and native resolve `markdown-to-jsx/*` through package exports into lib/dist.
+- `typecheck:harness` runs in wave 3 because benchmarks, browser, and native resolve `markdown-to-jsx/*` through package exports into lib/dist.
+
+## CI
+
+Purpose: run the same gate on GitHub for every PR and every push to main (.github/workflows).
+
+- test.yml runs `bun run verify` with `CI` set (GitHub Actions sets `CI=true`), then builds the browser harness bundles and runs `bun run test:browser:built` and `bun run test:native:built`; the harness smoke tests stay outside verify.
+- test.yml triggers on `pull_request`, not `pull_request_target`, so checkout takes the PR's merge ref (the PR head merged into the base) and the workflow file as the PR changes it; `pull_request_target` would run the base branch's workflow against the base branch's code.
+- release.yml runs `bun test` under the same 10 s CPU-time ceiling as verify's test job ("verify"), before the changesets step: no coverage floor and no verify.
 
 ## pre-commit hook
 
@@ -44,6 +62,8 @@ When the hook runs, it:
 - was installed from another checkout (an absolute `core.hooksPath` makes git run one checkout's hook for every worktree): `exec`s the committing worktree's own hook, so each worktree checks its files with its own verify
 - finds no unstaged tracked edits and no untracked non-ignored files: runs `bun run verify` in place with `CI=1`
 - finds anything else: checks the staged tree out into a temporary detached worktree, installs with `bun install --frozen-lockfile`, verifies there, and removes it
+
+Snapshot mechanics:
 
 - The tree hash comes from `git write-tree` before `GIT_INDEX_FILE` is unset, because `git commit -a` and `git commit <paths>` point it at a temporary index that defines the commit's content.
 - `git read-tree -u --reset` leaves the snapshot's index equal to the staged tree, so `git diff HEAD` there shows exactly the staged changes (the Biome audit relies on this).
@@ -57,9 +77,9 @@ When a gate runs, it fails:
 - `scripts/redos-smoke.ts`: an adversarial case spends more process CPU time than `BUDGET_MS`, or than its own `budgetMs` (the `gfm-spec` case)
 - `scripts/html-fuzz.ts`: see "Security fuzz" below
 - `scripts/emit-selfcheck.ts`: the react (`renderToStaticMarkup`), html, or markdown output of a corpus in `CORPORA` (README, markdown-spec, stress fixture, gfm-spec) differs from `lib/src/.emit-golden.json`; `--save` rewrites the golden as two-space JSON with a trailing newline, and dev and production must match the same golden
-- `scripts/hermetic-dist.ts`: a lib/dist `.js` or `.cjs` line (comment lines skipped) holds a network API needle (`fetch(`, `XMLHttpRequest`, `new WebSocket`, and the rest of its list), mirroring the source scan in lib/src/utils.spec.ts, or imports a `ForbiddenModules` entry (`node:process`, `process`): browser bundlers resolve `node:process` to `{}`, and the local binding defeats the `NODE_ENV` define, so the runtime crashes on `{}.env.NODE_ENV`
+- `scripts/hermetic-dist.ts`: lib/dist holds no `.js` or `.cjs` file; a lib/dist `.js` or `.cjs` line other than a comment line holds a `NetworkApis` needle (`fetch(`, `XMLHttpRequest`, `new WebSocket`, and the rest of the list), mirroring the source scan in lib/src/utils.spec.ts ("no runtime remote fetching"); or a whole file, comments included, holds a `ForbiddenModules` entry (`node:process`, `from"process"`, `from'process'`): browser bundlers resolve `node:process` to `{}`, and the local binding defeats the `NODE_ENV` define, so the runtime crashes on `{}.env.NODE_ENV`
 - `scripts/prod-strip-check.ts`: production dist keeps a dev sanitizer warning string, a live `console.warn(` or `console.error(`, or a `.env.NODE_ENV` (a failed define, usually from a local `process` binding)
-- `scripts/llms-snippets.ts`: an executable fence of lib/llms.txt fails under `bun -e` from lib/; fences that reference undefined locals (`SKIP_IF`) and fences importing the native, solid, or vue entries are skipped
+- `scripts/llms-snippets.ts`: a selected fence of lib/llms.txt fails under `bun -e` from lib/ (a react fence gets `import * as React from 'react'` prepended), or no fence is selected. A selected fence is a `ts`, `tsx`, `js`, or `javascript` fence that imports the `html`, `markdown`, or `react` entry, imports no `native`, `solid`, or `vue` entry, and contains no `SKIP_IF` string (names of locals and components the fence does not define)
 
 ## Security fuzz
 
@@ -118,12 +138,16 @@ When a shape is scored, it reports:
 - at or under `MAX_EXPONENT`: OK
 - over `MAX_EXPONENT`: a second reading with twice the budget and runs, then `OK*` when it passes and FAIL when it does not (a real quadratic reads near 2.0 both times; contention rarely repeats)
 
+Case construction:
+
 - `OVERRIDE_KEY_COUNT` approximates a large `overrides` map; `TAG_ID_WIDTH` pads every tag id to one width so a tag name never grows with n; `distinctTags` gives each unit its own tag name so no two openers share a closer.
 - Each case names the scanner or screen it watches and, where one exists, its issue (`link-empty-dest-openers`: issue #874).
 
 ## Paired timing gate
 
 Purpose: catch a speed regression against the merge base before a PR. Method, scoring, and verdicts: standards/performance.md, "Benchmark methodology" and "Paired gate against the merge base". Limits: `CORE_LIMIT_PCT`, `JSX_LIMIT_PCT`, `SPREAD_LIMIT_PCT`, `TINY_LIMIT_PCT`, `TINY_SPREAD_LIMIT_PCT`, `TINY_ROUNDS` in scripts/metrics-gate.ts.
+
+- Run: `bun run metrics:paired [--node] [--chrome]` (scripts/metrics-gate.ts `--against origin/main`): every target, in-process on the fixtures and cross-process on a tiny input, exits 1 over its limits.
 
 - `TARGETS` (scripts/metrics-targets.ts) is the one list of measurable entry points read by metrics.ts, metrics-gate.ts, and profile.ts; `jsx: true` marks targets judged against `JSX_LIMIT_PCT`.
 - `PAIRED_INPUTS` are read from this checkout whichever root imports them, so both implementations time the same bytes; metrics-gate.ts requires exactly one row per entry.
@@ -143,7 +167,7 @@ Purpose: catch a speed regression against the merge base before a PR. Method, sc
 
 ## Profiling
 
-- `bun profile` (scripts/profile.ts) takes `--file <path>` (default lib/src/gfm-spec.md), `--target <name>` (default `parser`, resolved by `loadCompiler`), and `--streaming` (sets `optimizeForStreaming`). It runs `ITERATIONS` calls so the sampling profiler sees the hot paths, and mutes `console.log` so only `console.info` lines print.
+- `bun profile` runs scripts/profile.ts under `bun --cpu-prof --expose-gc --cpu-prof-md`, so the run writes a markdown copy (`CPU.*.md`) beside the `.cpuprofile`. scripts/profile.ts takes `--file <path>` (default lib/src/gfm-spec.md), `--target <name>` (default `parser`, resolved by `loadCompiler`), and `--streaming` (sets `optimizeForStreaming`). It runs `ITERATIONS` calls so the sampling profiler sees the hot paths, and mutes `console.log` so only `console.info` lines print.
 
 ## Bundle size
 
@@ -155,7 +179,7 @@ Purpose: report the bytes a consumer ships for each public entry (`bun run size`
 
 ## Test support
 
-- `lib/src/__mocks__/console-leak.ts` (bun preload): fails a test that leaks `console.warn` or `console.error`, except messages whose first argument equals an `ALLOWED_CONSOLE_PREFIXES` entry (intentional dev sanitizer and style-URL warnings). `drainConsoleLeaks` clears the buffer for tests that assert a warning. A test that spies on `console` replaces the wrapper; the `afterEach` hook calls `installLeakWrappers` again, which works because the preload installed first.
+- `lib/src/__mocks__/console-leak.ts` (bun preload): fails a test that leaks any `console.error`, or a `console.warn` whose first argument is not exactly an `ALLOWED_CONSOLE_PREFIXES` entry (the dev sanitizer and style-URL warnings). `drainConsoleLeaks` clears the buffer for tests that assert a warning. A test that spies on `console` replaces the wrapper; the `afterEach` hook calls `installLeakWrappers` again, which works because the preload installed first.
 - `lib/src/__mocks__/react-native.ts` (bun preload): registers the `react-native` module with `mock.module`; `mockHostComponent` builds a `forwardRef` host that renders a plain string tag, so tests assert tag names while components keep react-native's shape.
 - `lib/src/test-tree.ts`: `treeProps` walks a React, Solid, or Vue element tree (Vue slot content sits behind a `default` function; Solid props sit on `p`, React and Vue props on `props`; a Vue VNode keeps `children` beside its props). `storedAST` round-trips through JSON and drops every `_` field, so a compiler under test writes from public fields only. `escapeText` replaces `&` first so the entities written for `<` and `>` stay whole.
 - `RuleTypeConst` (lib/src/types.ts): under `NODE_ENV === 'test'`, each value is replaced by its own key so failures print readable node types; production keeps the numeric values the type describes.
@@ -164,7 +188,7 @@ Purpose: report the bytes a consumer ships for each public entry (`bun run size`
 
 Purpose: credit every commit behind a changeset (the rule for writing credits is in AGENTS.md, "Prose and communication").
 
-- `scripts/changelog.cjs` is the changesets changelog generator, loaded with `require()` by @changesets/apply-release-plan, so it stays CommonJS; scripts/changelog.d.ts gives its importer real types. Unlike the stock generator, which cites one commit found with `--diff-filter=A`, it cites every add and modify, oldest first, and thanks their people.
+- `scripts/changelog.cjs` is the changesets changelog generator, wired as `changelog` in `.changeset/config.json` with a `maintainers` list (names and emails `isMaintainer` matches, never thanked). It is loaded with `require()` by @changesets/apply-release-plan, so it stays CommonJS; scripts/changelog.d.ts gives its importer real types. Unlike the stock generator, which cites one commit found with `--diff-filter=A`, it cites every add and modify, oldest first, and thanks their people.
 - `ATTRIBUTION_LOG_ARGS` (`log --reverse --diff-filter=AM`) is shared with scripts/changeset-credits.ts so release notes and the credits report agree.
 - `AGENT_EMAILS` and the `[bot]` name suffix in `isAgent` mark agents, which are never thanked automatically: credit the person the agent acted for, unless the agent originated the work. Matching uses the email alone because "Claude" is also a person's name.
 - `FIELD`, `RECORD`, `TRAILER` are ASCII separator characters no git identity or subject holds.
@@ -182,7 +206,20 @@ Git authors and `Co-authored-by` trailers are both reported; agents are listed s
 
 ## i18n validation
 
-- `scripts/validate-i18n.ts` checks are listed in AGENTS.md ("Internationalization"). `githubSlug` keeps Unicode letters and numbers, drops punctuation, and turns whitespace into `-`; `decodeAnchor` percent-decodes TOC anchors before comparing; `extractHeadingTargets` collects ATX heading slugs plus HTML heading `id` attributes.
+Purpose: hold every translated README and UI string set in step with the English source (rule: AGENTS.md, "Internationalization").
+
+When `bun run validate-i18n` (scripts/validate-i18n.ts) runs, it fails:
+
+- a language in `SUPPORTED_LANGUAGES` lacks a `UI_STRINGS` entry, or `UI_STRINGS` holds a language the registry lacks
+- a language's UI strings miss or add a key against `en`
+- a language folder lacks a `REQUIRED_FILES` entry
+- a README under `README_PATHS` has a different count of fence markers than lib/README.md
+- a README's TOC (between `<!-- TOC -->` and `<!-- /TOC -->`) has a different entry count than lib/README.md's, or holds an anchor that resolves to no heading in the same file
+- `en/README.md` misses or adds a TOC anchor against lib/README.md
+
+Anchor matching:
+
+- `githubSlug` keeps Unicode letters and numbers, drops punctuation, and turns whitespace into `-`; `decodeAnchor` percent-decodes TOC anchors before comparing; `extractHeadingTargets` collects ATX heading slugs plus HTML heading `id` attributes.
 
 ## Entity table generator
 
@@ -193,6 +230,8 @@ When `generateEntityConstants` stores an entity name, it:
 - has case variants that all decode to the same characters: stores only the lowercase key
 - has a lowercase key decoding differently from its exact-case form: stores both keys
 - is lowercase with a "first two letters uppercase" variant (`AElig`) that decodes differently, and no "first letter uppercase" variant: maps the lowercase key to that variant's characters, so `&aelig;` keeps decoding to Æ
+
+Table format:
 
 - The table ships as two packed strings that one loop unpacks into `NAMED_CODES_TO_UNICODE` at import, since a string of names compresses far better than an object literal. Groups are comma-separated, and a group's names are space-separated.
 - `SINGLE` holds the single-code-point values sorted by code point: each group is the decimal gap from the previous group's code point (omitted when the gap is 1), then its names.

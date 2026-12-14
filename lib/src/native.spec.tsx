@@ -96,7 +96,7 @@ function getFirstElement(result: React.ReactNode): TestElement {
 
 function isComponentType(
   element: React.ReactElement,
-  component: React.ComponentType<any>
+  component: React.ElementType
 ): boolean {
   if (element.type === component) {
     return true
@@ -140,7 +140,7 @@ function findAllByType(
 
 function findChildByType(
   element: React.ReactNode,
-  component: React.ComponentType<any>
+  component: React.ElementType
 ): TestElement {
   if (!isTestElement(element)) {
     throw new Error('Expected React element to search for child')
@@ -342,6 +342,84 @@ describe('compiler', () => {
       b
       c</Text></View></View>"
     `)
+  })
+
+  it('wraps forceInline output in Text by default, including under forceWrapper, and in the wrapper when one is given, since native has no span', () => {
+    expect([
+      serialize(compiler('a *b*', { forceInline: true })),
+      serialize(compiler('a *b*', { forceInline: true, forceWrapper: true })),
+      serialize(compiler('a *b*', { forceInline: true, wrapper: 'section' })),
+      serialize(
+        compiler('a *b*', {
+          forceInline: true,
+          forceWrapper: true,
+          wrapper: 'section',
+        })
+      ),
+    ]).toEqual([
+      '<Text>a <Text>b</Text></Text>',
+      '<Text>a <Text>b</Text></Text>',
+      '<section>a <Text>b</Text></section>',
+      '<section>a <Text>b</Text></section>',
+    ])
+  })
+
+  it('parses forceInline source as one inline run inside a Text: blank lines stay as text, block syntax stays literal, and footnote and reference definitions stay text', () => {
+    expect(
+      [
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[a][1]\n\n[1]: http://x',
+        'x[^1]\n\n[^1]: note',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<Text>a <Text>b</Text>\n\nc</Text>',
+      '<Text># h</Text>',
+      '<Text>- a\n- b</Text>',
+      '<Text>&gt; q</Text>',
+      '<Text><Text>a</Text>\n\n<Text>1</Text>: <Text>http://x</Text></Text>',
+      '<Text>x[^1]\n\n[^1]: note</Text>',
+    ])
+  })
+
+  it('resolves a reference link in forceInline source to the target of its definition', () => {
+    const onLinkPress = mock((_url: string) => {})
+    const link = findLinkElement(
+      compiler('[a][1]\n\n[1]: http://x', { forceInline: true, onLinkPress })
+    )
+    const onPress = link.props.onPress
+    if (typeof onPress !== 'function') {
+      throw new Error('Expected link onPress handler')
+    }
+    onPress()
+
+    expect(onLinkPress).toHaveBeenCalledWith('http://x', undefined)
+  })
+
+  it('drops one leading byte order mark from block source, so a leading heading is still a heading', () => {
+    expect(serialize(compiler('\u{FEFF}# H\n\nx'))).toBe(
+      '<View><Text>H</Text><Text>x</Text></View>'
+    )
+  })
+
+  it('drops one leading byte order mark from forceInline source and keeps every other one', () => {
+    expect(
+      [
+        '\u{FEFF}a *b*',
+        '\u{FEFF}# h',
+        'a \u{FEFF}b',
+        '\u{FEFF}\u{FEFF}a',
+        '\u{FEFF}',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<Text>a <Text>b</Text></Text>',
+      '<Text># h</Text>',
+      '<Text>a \u{FEFF}b</Text>',
+      '<Text>\u{FEFF}a</Text>',
+      '',
+    ])
   })
 })
 
@@ -613,7 +691,7 @@ describe('parsed-markdown overrides', () => {
     const Hr = (props: ViewProps) =>
       React.createElement(View, { ...props, testID: 'hr' })
     const result = compiler('---\n', { overrides: { hr: Hr } })
-    expect(findFirst(result, Hr)).toBeDefined()
+    expect(findFirst(result, Hr)?.type).toBe(Hr)
   })
 
   it('fires h1-h6 overrides for ATX headings', () => {
@@ -846,8 +924,7 @@ describe('AST node rendering', () => {
     const imageElement = findChildByType(element, Image)
     expect(isComponentType(imageElement, Image)).toBe(true)
     const props = imageElement.props
-    expect(props.source).toBeDefined()
-    expect(props.source?.uri).toBe('image.jpg')
+    expect(props.source).toEqual({ uri: 'image.jpg' })
   })
 
   it('should render code block as View containing Text', () => {
@@ -1320,16 +1397,14 @@ describe('edge cases - image rendering', () => {
     const result = compiler('![](/xyz.png)')
     const imageElement = findChildByType(result, Image)
     const props = imageElement.props
-    expect(props.source).toBeDefined()
-    expect(props.source?.uri).toBe('/xyz.png')
+    expect(props.source).toEqual({ uri: '/xyz.png' })
   })
 
   it('should render image with accessibilityLabel from alt text', () => {
     const result = compiler('![Alt text](/image.png)')
     const imageElement = findChildByType(result, Image)
     const props = imageElement.props
-    expect(props.source).toBeDefined()
-    expect(props.source?.uri).toBe('/image.png')
+    expect(props.source).toEqual({ uri: '/image.png' })
     expect(props.accessibilityLabel).toBe('Alt text')
   })
 
@@ -1339,8 +1414,7 @@ describe('edge cases - image rendering', () => {
     const result = compiler(`![Red Dot](${base64Image})`)
     const imageElement = findChildByType(result, Image)
     const props = imageElement.props
-    expect(props.source).toBeDefined()
-    expect(props.source?.uri).toBe(base64Image)
+    expect(props.source).toEqual({ uri: base64Image })
   })
 
   it('should apply custom image style', () => {
@@ -1704,12 +1778,9 @@ describe('edge cases - HTML tag rendering', () => {
 describe('footnotes', () => {
   it('should render plain text footnote content wrapped in Text component so React Native does not throw "Text strings must be rendered within a Text component"', () => {
     const result = compiler('foo[^1] bar\n\n[^1]: Simple text')
-    const textContent = extractTextContent(result)
-    expect(textContent).toContain('Simple text')
-    expect(() => {
-      const element = getFirstElement(result)
-      expect(element).toBeDefined()
-    }).not.toThrow()
+    expect(serialize(result)).toBe(
+      '<View><Text>foo<Text>¹</Text> bar</Text><View><Text>1: Simple text</Text></View></View>'
+    )
   })
 
   function findMarker(
@@ -1826,14 +1897,13 @@ describe('MarkdownProvider and MarkdownContext', () => {
 
   it('should export MarkdownContext', () => {
     const { MarkdownContext } = require('./native.tsx')
-    expect(MarkdownContext).toBeDefined()
     expect(typeof MarkdownContext.Provider).toBe('object')
   })
 
   it('should export MarkdownProvider and MarkdownContext together (full context testing requires a React renderer)', () => {
     const { MarkdownProvider, MarkdownContext } = require('./native.tsx')
-    expect(MarkdownProvider).toBeDefined()
-    expect(MarkdownContext).toBeDefined()
+    expect(typeof MarkdownProvider).toBe('function')
+    expect(typeof MarkdownContext.Provider).toBe('object')
   })
 })
 

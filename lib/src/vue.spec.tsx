@@ -263,6 +263,79 @@ describe('break elements', () => {
     ])
   })
 
+  it('wraps forceInline output in a span by default, including under forceWrapper, and in the wrapper tag when one is given', () => {
+    expect([
+      serialize(compiler('a *b*', { forceInline: true })),
+      serialize(compiler('a *b*', { forceInline: true, forceWrapper: true })),
+      serialize(compiler('a *b*', { forceInline: true, wrapper: 'section' })),
+      serialize(
+        compiler('a *b*', {
+          forceInline: true,
+          forceWrapper: true,
+          wrapper: 'section',
+        })
+      ),
+    ]).toEqual([
+      '<span>a <em>b</em></span>',
+      '<span>a <em>b</em></span>',
+      '<section>a <em>b</em></section>',
+      '<section>a <em>b</em></section>',
+    ])
+  })
+
+  it('parses forceInline source as one inline run: blank lines stay as text, block syntax stays literal, footnote and reference definitions stay text, and a single node is returned without a wrapper', () => {
+    expect(
+      [
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[a][1]\n\n[1]: http://x',
+        'x[^1]\n\n[^1]: note',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<span>a <em>b</em>\n\nc</span>',
+      '# h',
+      '- a\n- b',
+      '&gt; q',
+      '<span><a>a</a>\n\n<a>1</a>: <a>http://x</a></span>',
+      'x[^1]\n\n[^1]: note',
+    ])
+  })
+
+  it('resolves a reference link in forceInline source to the target of its definition', () => {
+    const link = findByTag(
+      compiler('[a][1]\n\n[1]: http://x', { forceInline: true }),
+      'a'
+    )
+
+    expect(getProp(link, 'href')).toBe('http://x')
+  })
+
+  it('drops one leading byte order mark from block source, so a leading heading is still a heading', () => {
+    expect(serialize(compiler('\u{FEFF}# H\n\nx'))).toBe(
+      '<div><h1>H</h1><p>x</p></div>'
+    )
+  })
+
+  it('drops one leading byte order mark from forceInline source and keeps every other one', () => {
+    expect(
+      [
+        '\u{FEFF}a *b*',
+        '\u{FEFF}# h',
+        'a \u{FEFF}b',
+        '\u{FEFF}\u{FEFF}a',
+        '\u{FEFF}',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<span>a <em>b</em></span>',
+      '# h',
+      'a \u{FEFF}b',
+      '\u{FEFF}a',
+      '',
+    ])
+  })
+
   it('should handle breakThematic (horizontal rule)', () => {
     const result = compiler('---')
     expect(getVNodeType(result)).toBe('hr')
@@ -570,7 +643,8 @@ describe('Vue-specific features', () => {
   })
 
   it('should handle component overrides', () => {
-    const CustomHeading = (props: any) => h('h1', { ...props, class: 'custom' })
+    const CustomHeading = (props: Record<string, unknown>) =>
+      h('h1', { ...props, class: 'custom' })
     const result = compiler('# Hello', {
       overrides: {
         h1: CustomHeading,
@@ -749,8 +823,7 @@ describe('footnotes', () => {
     const vnode = result
     expect(Array.isArray(vnode.children)).toBe(true)
     const footer = findByTag(vnode, 'footer')
-    expect(footer).toBeDefined()
-    expect(getVNodeType(footer)).toBe('footer')
+    expect(serialize(footer)).toBe('<footer><div>1: Footnote</div></footer>')
   })
 })
 
@@ -878,8 +951,7 @@ describe('frontmatter', () => {
     }
     const vnode = result
     const preElement = findByTag(vnode, 'pre')
-    expect(preElement).toBeDefined()
-    expect(getVNodeType(preElement)).toBe('pre')
+    expect(serialize(preElement)).toBe('<pre>---\ntitle: Test\n---</pre>')
   })
 
   it('should not preserve frontmatter by default', () => {
@@ -1148,7 +1220,7 @@ describe('options.overrides with props', () => {
   })
 
   it('#248 should apply mixed-case mid-string HTML tag overrides', () => {
-    const CustomDiv = (props: any) =>
+    const CustomDiv = (props: Record<string, unknown>) =>
       h('section', { ...props, class: 'custom-mixed' })
     const result = compiler('<dIV>hello</dIV>', {
       overrides: { div: CustomDiv },
@@ -1176,7 +1248,9 @@ describe('nested lists', () => {
     expect(getVNodeType(firstLi)).toBe('li')
     expect(firstLi && Array.isArray(firstLi.children)).toBe(true)
     const nestedUl = firstLi ? findByTag(firstLi, 'ul') : undefined
-    expect(nestedUl).toBeDefined()
+    expect(serialize(nestedUl)).toBe(
+      '<ul><li>Nested 1</li><li>Nested 2</li></ul>'
+    )
   })
 
   it('should handle nested ordered lists', () => {
@@ -1192,7 +1266,9 @@ describe('nested lists', () => {
     const firstLi = vnodeChildAt(vnode, 0)
     expect(getVNodeType(firstLi)).toBe('li')
     const nestedOl = firstLi ? findByTag(firstLi, 'ol') : undefined
-    expect(nestedOl).toBeDefined()
+    expect(serialize(nestedOl)).toBe(
+      '<ol><li>Nested 1</li><li>Nested 2</li></ol>'
+    )
   })
 })
 
@@ -1313,7 +1389,7 @@ describe('HTML block processing', () => {
     const vnode1 = result1 as VNode
     expect(Array.isArray(vnode1.children)).toBe(true)
     const strongElement = findByTag(vnode1, 'strong')
-    expect(strongElement).toBeDefined()
+    expect(serialize(strongElement)).toBe('<strong>bold</strong>')
     expect(getVNodeType(strongElement)).toBe('strong')
     expect(extractTextContent(strongElement)).toBe('bold')
     const result2 = compiler('<div><p>paragraph</p></div>')
@@ -1522,14 +1598,13 @@ describe('MarkdownProvider (provide/inject)', () => {
 
   it('should export MarkdownOptionsKey', () => {
     const { MarkdownOptionsKey } = require('./vue.tsx')
-    expect(MarkdownOptionsKey).toBeDefined()
     expect(typeof MarkdownOptionsKey).toBe('symbol')
   })
 
   it('should export the provide/inject pair with correct types, since full provide/inject testing requires the Vue runtime', () => {
     const { MarkdownProvider, MarkdownOptionsKey } = require('./vue.tsx')
-    expect(MarkdownProvider).toBeDefined()
-    expect(MarkdownOptionsKey).toBeDefined()
+    expect(typeof MarkdownProvider).toBe('function')
+    expect(typeof MarkdownOptionsKey).toBe('symbol')
   })
 })
 
@@ -2135,7 +2210,7 @@ describe('prototype-slot reference labels (#900)', () => {
       throw new Error('Expected single VNode')
     }
     const protoLink = findByTag(proto, 'a')
-    expect(protoLink).toBeDefined()
+    expect(serialize(protoLink)).toBe('<a><strong>proto</strong></a>')
     expect(getProp(protoLink, 'href')).toBe('/x')
 
     const ctor = compiler('[constructor]: /y\n\n[constructor]')
@@ -2144,7 +2219,7 @@ describe('prototype-slot reference labels (#900)', () => {
       throw new Error('Expected single VNode')
     }
     const ctorLink = findByTag(ctor, 'a')
-    expect(ctorLink).toBeDefined()
+    expect(serialize(ctorLink)).toBe('<a>constructor</a>')
     expect(getProp(ctorLink, 'href')).toBe('/y')
   })
 })

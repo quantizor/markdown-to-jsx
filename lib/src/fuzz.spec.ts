@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import { performance } from 'node:perf_hooks'
+import type * as React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { compiler } from './index.tsx'
+import { MAX_INLINE_DEPTH } from './parse.ts'
 
 const CI_TOLERANT_MAX_EXECUTION_TIME_MS = 1000
 
@@ -587,13 +590,25 @@ describe('Fuzzing: Exponential Backtracking Protections', () => {
       }
     })
 
-    it('should not throw on 10,000 opening and 10,000 closing delimiters around text', () => {
-      const extremeNesting = `${'*'.repeat(10_000)}text${'*'.repeat(10_000)}`
+    it('should not throw on 10,000 opening and 10,000 closing delimiters around text, nesting strong elements to the inline depth cap and leaving the rest as literal asterisks', () => {
+      const delimiterCount = 10_000
+      const strongLevels = MAX_INLINE_DEPTH - 1
+      const literalAsterisks = '*'.repeat(delimiterCount - 2 * strongLevels)
+      const extremeNesting = `${'*'.repeat(delimiterCount)}text${'*'.repeat(delimiterCount)}`
 
       const executionTime = timeExecution(() => {
         expect(() => {
-          const result = compiler(extremeNesting)
-          expect(result).toBeDefined()
+          const result = compiler(extremeNesting) as React.ReactElement<{
+            children: [string, React.ReactElement, string]
+          }>
+
+          expect(result.type).toBe('span')
+          expect(result.props.children).toHaveLength(3)
+          expect(result.props.children[0]).toBe(literalAsterisks)
+          expect(renderToStaticMarkup(result.props.children[1])).toBe(
+            `${'<strong>'.repeat(strongLevels)}text${'</strong>'.repeat(strongLevels)}`
+          )
+          expect(result.props.children[2]).toBe(literalAsterisks)
         }).not.toThrow()
       })
 

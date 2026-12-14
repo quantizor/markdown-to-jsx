@@ -174,6 +174,89 @@ describe('break elements', () => {
     ])
   })
 
+  it('wraps forceInline output in a span by default, including under forceWrapper, and in the wrapper tag when one is given', () => {
+    expect([
+      serialize(compiler('a *b*', { forceInline: true })),
+      serialize(compiler('a *b*', { forceInline: true, forceWrapper: true })),
+      serialize(compiler('a *b*', { forceInline: true, wrapper: 'section' })),
+      serialize(
+        compiler('a *b*', {
+          forceInline: true,
+          forceWrapper: true,
+          wrapper: 'section',
+        })
+      ),
+    ]).toEqual([
+      '<span>a <em>b</em></span>',
+      '<span>a <em>b</em></span>',
+      '<section>a <em>b</em></section>',
+      '<section>a <em>b</em></section>',
+    ])
+  })
+
+  it('parses forceInline source as one inline run: blank lines stay as text, block syntax stays literal, footnote and reference definitions stay text, and a single node is returned without a wrapper', () => {
+    expect(
+      [
+        'a *b*\n\nc',
+        '# h',
+        '- a\n- b',
+        '> q',
+        '[a][1]\n\n[1]: http://x',
+        'x[^1]\n\n[^1]: note',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<span>a <em>b</em>\n\nc</span>',
+      '# h',
+      '- a\n- b',
+      '&gt; q',
+      '<span><a>a</a>\n\n<a>1</a>: <a>http://x</a></span>',
+      'x[^1]\n\n[^1]: note',
+    ])
+  })
+
+  it('resolves every reference link in forceInline source to the target of its definition', () => {
+    const hrefs = (el: unknown): unknown[] => {
+      if (Array.isArray(el)) {
+        return el.flatMap(hrefs)
+      }
+      const node = el as { t?: string; p?: Record<string, unknown> } | null
+      return node?.t
+        ? [
+            ...(node.t === 'a' ? [node.p?.href] : []),
+            ...hrefs(node.p?.children),
+          ]
+        : []
+    }
+
+    expect(
+      hrefs(compiler('[a][1]\n\n[1]: http://x', { forceInline: true }))
+    ).toEqual(['http://x', 'http://x', 'http://x'])
+  })
+
+  it('drops one leading byte order mark from block source, so a leading heading is still a heading', () => {
+    expect(serialize(compiler('\u{FEFF}# H\n\nx'))).toBe(
+      '<div><h1>H</h1><p>x</p></div>'
+    )
+  })
+
+  it('drops one leading byte order mark from forceInline source and keeps every other one', () => {
+    expect(
+      [
+        '\u{FEFF}a *b*',
+        '\u{FEFF}# h',
+        'a \u{FEFF}b',
+        '\u{FEFF}\u{FEFF}a',
+        '\u{FEFF}',
+      ].map(markdown => serialize(compiler(markdown, { forceInline: true })))
+    ).toEqual([
+      '<span>a <em>b</em></span>',
+      '# h',
+      'a \u{FEFF}b',
+      '\u{FEFF}a',
+      '',
+    ])
+  })
+
   it('should handle breakThematic (horizontal rule)', () => {
     const result = compiler('---')
     expect(result).not.toBeNull()
@@ -611,7 +694,10 @@ describe('Markdown component', () => {
         'alert' in node &&
         node.alert === 'NOTE'
     ) as MarkdownToJSX.BlockQuoteNode | undefined
-    expect(blockquoteNode).toBeDefined()
+    expect(blockquoteNode).toMatchObject({
+      alert: 'NOTE',
+      type: RuleType.blockQuote,
+    })
     const originalChildrenCount = blockquoteNode?.children?.length || 0
 
     const result1 = astToJSX(ast, { wrapperProps: { class: 'first' } })
@@ -1517,12 +1603,6 @@ describe('edge cases', () => {
 })
 
 describe('edge cases', () => {
-  it('should handle forceInline option', () => {
-    const result = compiler('# Heading', { forceInline: true })
-    const text = extractTextContent(result)
-    expect(text).toContain('Heading')
-  })
-
   it('should handle forceBlock option', () => {
     const result = compiler('Inline text', { forceBlock: true })
     const text = extractTextContent(result)
@@ -1545,11 +1625,13 @@ describe('renderRule option', () => {
   it('should use custom renderRule when provided', () => {
     const customRenderRule = (
       next: () => JSX.Element | string | null,
-      node: any,
-      _renderChildren: (children: any[]) => JSX.Element | JSX.Element[],
-      _state: any
+      node: MarkdownToJSX.ASTNode,
+      _renderChildren: (
+        children: MarkdownToJSX.ASTNode[]
+      ) => JSX.Element | JSX.Element[],
+      _state: Omit<MarkdownToJSX.State, 'key'>
     ) => {
-      if (node.type === 'heading') {
+      if (node.type === RuleType.heading) {
         return { t: 'h2', p: { id: 'custom' } } as unknown as JSX.Element
       }
       return next()
@@ -1618,9 +1700,9 @@ describe('string concatenation in renderer', () => {
   it('should handle array output from renderRule', () => {
     const customRenderRule = (
       next: () => JSX.Element | string | null,
-      node: any
+      node: MarkdownToJSX.ASTNode
     ) => {
-      if (node.type === 'paragraph') {
+      if (node.type === RuleType.paragraph) {
         return [
           { t: 'span', p: {}, children: 'Part1' } as unknown as JSX.Element,
           { t: 'span', p: {}, children: 'Part2' } as unknown as JSX.Element,
@@ -1759,9 +1841,9 @@ describe('wrapper edge cases', () => {
   })
 
   it('should handle forceInline wrapper', () => {
-    const result = compiler('Inline text', { forceInline: true })
-    const text = extractTextContent(result)
-    expect(text).toContain('Inline text')
+    expect(serialize(compiler('Inline text', { forceInline: true }))).toBe(
+      'Inline text'
+    )
   })
 
   it('should handle wrapper with empty array', () => {
@@ -2030,9 +2112,9 @@ describe('renderRule userRender path', () => {
   it('should use userRender when provided', () => {
     const customRenderRule = (
       next: () => JSX.Element | string | null,
-      node: any
+      node: MarkdownToJSX.ASTNode
     ) => {
-      if (node.type === 'heading') {
+      if (node.type === RuleType.heading) {
         return { t: 'h2', p: { id: 'custom' } } as unknown as JSX.Element
       }
       return next()
@@ -2045,9 +2127,9 @@ describe('array output handling in renderer', () => {
   it('should handle array output from renderRule', () => {
     const customRenderRule = (
       next: () => JSX.Element | string | null,
-      node: any
+      node: MarkdownToJSX.ASTNode
     ) => {
-      if (node.type === 'paragraph') {
+      if (node.type === RuleType.paragraph) {
         return [
           { t: 'span', p: {}, children: 'Part1' } as unknown as JSX.Element,
           { t: 'span', p: {}, children: 'Part2' } as unknown as JSX.Element,
@@ -2264,13 +2346,15 @@ describe('footnote identifier handling', () => {
 describe('compiler validation', () => {
   it('should throw error for invalid markdown type', () => {
     expect(() => {
-      compiler(null as any)
+      // @ts-expect-error -- negative-behavior test: non-string input must throw
+      compiler(null)
     }).toThrow()
   })
 
   it('should throw error for invalid overrides type', () => {
     expect(() => {
-      compiler('text', { overrides: 'invalid' as any })
+      // @ts-expect-error -- negative-behavior test: a string is not an overrides map
+      compiler('text', { overrides: 'invalid' })
     }).toThrow()
   })
 })

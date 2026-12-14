@@ -41,7 +41,7 @@ const detectLanguage = (): string => {
   return SUPPORTED_LANGUAGES.includes(browserLang) ? browserLang : 'en'
 }
 
-function SyntaxHighlightedCode(props: any) {
+function SyntaxHighlightedCode(props: React.ComponentProps<'code'>) {
   const ref = React.useRef<HTMLElement | null>(null)
 
   React.useEffect(() => {
@@ -57,7 +57,10 @@ function SyntaxHighlightedCode(props: any) {
   return <code {...props} ref={ref} />
 }
 
-function MyComponent({ lang, ...props }: any) {
+function MyComponent({
+  lang,
+  ...props
+}: React.ComponentProps<'button'> & { lang: string }) {
   const t = (key: string) => UI_STRINGS[lang]?.[key] || UI_STRINGS.en[key]
   return (
     <button

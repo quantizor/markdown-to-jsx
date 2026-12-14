@@ -10,7 +10,7 @@ export const UI_STRINGS: Record<string, Record<string, string>> = {
     presetMarkdownName: 'Original Markdown Spec',
     presetMarkdownDesc: 'Original Markdown specification',
     siteDesc:
-      'A fast and versatile markdown toolchain, 100% GFM-CommonMark compliant. AST, React, React Native, SolidJS, Vue, Markdown, HTML, and round-trip Markdown output.',
+      'A fast and versatile markdown toolchain, GFM-CommonMark compliant. AST, React, React Native, SolidJS, Vue, Markdown, HTML, and round-trip Markdown output.',
     editTranslation: 'Edit translation ✎',
     demoAlert: "Look ma, I'm a real component!",
   },
@@ -25,7 +25,7 @@ export const UI_STRINGS: Record<string, Record<string, string>> = {
     presetMarkdownName: '原始Markdown规范',
     presetMarkdownDesc: 'John Gruber 的原始 Markdown 语法规范',
     siteDesc:
-      '一个快速、灵活的 Markdown 工具链，100% 兼容 GFM-CommonMark。支持 AST、React、React Native、SolidJS、Vue、Markdown、HTML 以及 Markdown 往返输出。',
+      '一个快速、灵活的 Markdown 工具链，兼容 GFM-CommonMark。支持 AST、React、React Native、SolidJS、Vue、Markdown、HTML 以及 Markdown 往返输出。',
     editTranslation: '编辑翻译 ✎',
     demoAlert: '看哪，我是一个真实的组件！',
   },
@@ -40,7 +40,7 @@ export const UI_STRINGS: Record<string, Record<string, string>> = {
     presetMarkdownName: 'मूल Markdown विनिर्देश',
     presetMarkdownDesc: 'John Gruber का मूल Markdown सिंटैक्स विनिर्देश',
     siteDesc:
-      'एक तेज़ और बहुमुखी Markdown टूलचेन, 100% GFM-CommonMark अनुरूप। AST, React, React Native, SolidJS, Vue, Markdown, HTML, और राउंड-ट्रिप Markdown आउटपुट का समर्थन करता है।',
+      'एक तेज़ और बहुमुखी Markdown टूलचेन, GFM-CommonMark अनुरूप। AST, React, React Native, SolidJS, Vue, Markdown, HTML, और राउंड-ट्रिप Markdown आउटपुट का समर्थन करता है।',
     editTranslation: 'अनुवाद संपादित करें ✎',
     demoAlert: 'देखिए, मैं एक वास्तविक कंपोनेंट हूं!',
   },

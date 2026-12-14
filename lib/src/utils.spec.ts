@@ -360,10 +360,10 @@ describe('sanitizer', () => {
     const originalEnv = process.env.NODE_ENV
     process.env.NODE_ENV = 'development'
 
-    let warningMessage = ''
-    let warningArgs: any[] = []
+    let warningMessage: unknown = ''
+    let warningArgs: unknown[] = []
 
-    console.warn = (...args: any[]) => {
+    console.warn = (...args: unknown[]) => {
       warningMessage = args[0]
       warningArgs = args
     }
@@ -897,7 +897,10 @@ describe('get', () => {
     const source = {
       input: { component: 'CustomInput', props: { className: 'foo' } },
     }
-    expect(u.get(source, 'INPUT', undefined).component).toBe('CustomInput')
+    expect(u.get(source, 'INPUT', undefined)).toEqual({
+      component: 'CustomInput',
+      props: { className: 'foo' },
+    })
     expect(u.get(source, 'INPUT.component', 'INPUT')).toBe('CustomInput')
     expect(u.get(source, 'INPUT.props', {})).toEqual({ className: 'foo' })
   })
@@ -907,7 +910,10 @@ describe('get', () => {
     const source = {
       div: { component: 'CustomDiv', props: { className: 'bar' } },
     }
-    expect(u.get(source, 'dIV', undefined).component).toBe('CustomDiv')
+    expect(u.get(source, 'dIV', undefined)).toEqual({
+      component: 'CustomDiv',
+      props: { className: 'bar' },
+    })
     expect(u.get(source, 'dIV.props', {})).toEqual({ className: 'bar' })
   })
 
@@ -1294,12 +1300,15 @@ describe('withoutHandlerSource', () => {
   function Card() {
     return null
   }
-  const resolveTag = (tag: string, overrides: any): unknown => {
+  const resolveTag = (
+    tag: string,
+    overrides: Record<string, unknown> | undefined
+  ): unknown => {
     const override = u.get(overrides, tag, undefined)
     if (typeof override === 'function' || typeof override === 'string') {
       return override
     }
-    return override?.component || tag
+    return (override as { component?: unknown } | undefined)?.component || tag
   }
 
   it.each([

@@ -5,7 +5,7 @@ on:
     branches:
       - "main"
   # pull_request (not pull_request_target): checkout defaults to the PR merge
-  # ref, so CI exercises the PR head. pull_request_target would run this
+  # ref (the PR head merged into base). pull_request_target would run this
   # workflow from base and check out base, which greenwashed #891.
   pull_request:
 
@@ -21,7 +21,7 @@ jobs:
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

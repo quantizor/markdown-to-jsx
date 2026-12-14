@@ -1,6 +1,8 @@
 import * as React from 'react'
 
-export function useShallowStable<T extends Record<string, any>>(value: T): T {
+export function useShallowStable<T extends Record<string, unknown>>(
+  value: T
+): T {
   const ref = React.useRef(value)
   const prev = ref.current
   if (prev !== value) {

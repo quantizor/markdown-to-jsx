@@ -1,8 +1,9 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
+    "incremental": false,
     "skipLibCheck": true
   },
-  "include": ["index.ts"],
+  "include": ["index.ts", "*.d.ts"],
   "exclude": ["node_modules", "dist"]
 }

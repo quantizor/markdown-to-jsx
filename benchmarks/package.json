@@ -7,13 +7,16 @@
     "bench": "bun --expose-gc index.ts",
     "bench:all": "bun index.ts --all",
     "bench:jsx": "bun index.ts --jsx",
-    "bench:html": "bun index.ts --html"
+    "bench:html": "bun index.ts --html",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "markdown-to-jsx": "workspace:*"
   },
   "devDependencies": {
     "@types/benchmark": "^2.1.5",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^24.10.1",
     "@types/react": "^19.2.6",
     "benchtable": "^0.1.0",
     "cli-progress": "^3.12.0",
@@ -28,6 +31,7 @@
     "remark-directive": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "remark-rehype": "^11.1.2",
-    "simple-markdown": "^0.7.3"
+    "simple-markdown": "^0.7.3",
+    "typescript": "^5.9.3"
   }
 }

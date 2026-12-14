@@ -32,7 +32,7 @@ Rules:
 - `expandTabs` turns a tab into spaces only inside a line's container prefix: the run of spaces, tabs, `>`, and list-marker-shaped tokens followed by whitespace or the line end, cut short by four columns of indent (the rest is indented code). A tab after that prefix is content and stays a tab (CommonMark 0.31.2, tabs): `> a\tb` holds `a\tb`. The prefix is read from text alone, so a quoted line inside a fence or a paragraph that starts marker-shaped (`> -\tb`) still loses its tab (BACKLOG.md, "Known spec deviations").
 - Where CommonMark says "spaces or tabs" (around a link destination and title, before a closing heading sequence, a paragraph line's leading whitespace), the scan tests `F.WS` or `F.WSNL`, never U+0020 alone.
 - A line ending inside inline text trims trailing spaces and tabs (`F.WS`), as cmark and md4c do (md4c regression #250); CommonMark's soft line break text names only spaces, and commonmark.js and markdown-it keep a trailing tab. A hard line break still needs two U+0020 right before the line ending: `foo  \t\nbar` is a soft break.
-- Line-break-aware inline text (`State._breaks`) is paragraph and setext heading content plus every top-level inline parse (`State.inline`: the JSX compilers' `forceInline` input and each compiler's footnote bodies); there a two-space or backslash line ending is a hard break and a soft one drops the next line's leading whitespace.
+- Line-break-aware inline text (`State._breaks`) is paragraph and setext heading content plus every top-level inline parse (`State.inline`: the `forceInline` input of the JSX compilers and the html `compiler`, and each compiler's footnote bodies); there a two-space or backslash line ending is a hard break and a soft one drops the next line's leading whitespace.
 - The `breaks` option turns every soft line break in line-break-aware inline text into a `breakLine` node, after the same whitespace trim, so all six compilers render it as their hard break with no per-compiler code; the text holds no `\n` there. Raw inline HTML children parse with `_breaks` off and keep their line endings.
 - Each node type builds one shape (standards/performance.md, "AST node representation"), except `htmlBlock`: `makeHtmlNode` takes an `H` mask (a const enum) naming the optional fields a node carries (attributes, opener, body, closer, outer span, own-closer emission, verbatim, closing tag), so an `htmlBlock` has one shape and key order per mask (a single-shape experiment is open in BACKLOG.md, "Performance"). A closing-tag node lists `_rawClose` before `_rawBody`; every other node lists `_rawBody` first. Key order shows in AST snapshots.
 - `scanHtmlBlock` builds every void or self-closed HTML block (types 6 and 7) with `H.OPEN`, so the node carries `_rawOpen`: the opener's source, or the opener rebuilt by `reconstructOpenTag` from the screened attributes when the attribute screen removed one (`<img onerror="x" src="y">` carries `<img src="y">`).
@@ -141,6 +141,8 @@ When `parseHtmlChildren` parses an element's content, its `HtmlChildrenMode` nam
 - `Inline`: inline HTML (empty content is kept as is)
 - `Unclosed`: the blank-line fallback of an unclosed non-CommonMark tag
 
+Markdown inside HTML blocks:
+
 - With no blank line after the opener, markdown inside an HTML block stays literal (`<div>\n*E* t.\n</div>`); blank lines around the content let it parse (issue #860).
 
 ### HTML tag grammar and attributes
@@ -188,12 +190,15 @@ When the bare URL scan ends a URL, it:
 - meets a `==` or `~~` run inside an open `==` or `~~` that the run can close: ends there; a run that cannot close is skipped whole
 - has trailing emphasis delimiters: trims them from the href (issue #839)
 
+Padding inside URLs:
+
 - `=` padding stays in the URL (`https://x.y/?t=YQ==`) unless an open `==` can close there (`==https://x.y/?t=YQ==` links `https://x.y/?t=YQ`).
 
 ## Input preparation
 
-Purpose: give the block scanners one line-ending form, with no copy of input that is already in that form.
+Purpose: give the block scanners one line-ending form and no leading byte order mark, with no copy of input that is already in that form.
 
+- `stripByteOrderMark` (utils) removes one leading U+FEFF, so a second one stays as text (`﻿﻿x` renders `﻿x`). Every compile entry runs it before parsing: `parser`, the react, native, solid, and vue `compiler`, the html `compiler` (its `forceInline` path directly, its block path through `parser`), and the markdown `compiler` through `parser`. `parseMarkdown` called directly keeps the mark.
 - `normalizeInput` (run first by `parseMarkdown`):
   - CRLF and a lone CR become LF.
   - NUL (U+0000) becomes U+FFFD (CommonMark).
@@ -235,7 +240,6 @@ Purpose: classify a character with one table read on hot paths.
 Constants (`lib/src/utils.ts`): `CC`, a 128-entry `Uint8Array` shared by `parse.ts` and `utils.ts`, holding bit flags so one character carries several classes.
 
 - `C_WS`: space, tab, LF, CR, form feed
-- `C_NL`: LF, CR
 - `C_PUNCT`: every ASCII punctuation character (the CommonMark backslash-escape set)
 - `C_ALPHA`: `a` to `z`, `A` to `Z`
 - `C_DIGIT`: `0` to `9`

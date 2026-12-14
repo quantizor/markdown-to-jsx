@@ -2693,8 +2693,8 @@ function processHtmlAttributes(
   rawAttrs: Record<string, string>,
   tagName: string,
   opts: ParseOptions
-): Record<string, any> {
-  var attrs: Record<string, any> = {}
+): Record<string, unknown> {
+  var attrs: Record<string, unknown> = {}
   var first = tagName.charCodeAt(0)
   var readsJsxProps =
     first >= $.CHAR_A &&
@@ -3093,7 +3093,7 @@ const enum H {
 function makeHtmlNode(
   mask: number,
   tag: string,
-  attrs: Record<string, any>,
+  attrs: Record<string, unknown>,
   rawAttrs: string | undefined,
   children: MarkdownToJSX.ASTNode[],
   text: string,
@@ -5723,7 +5723,7 @@ function trimStreamingBlockEdge(s: string): string {
   return s
 }
 
-const MAX_INLINE_DEPTH = 200
+export const MAX_INLINE_DEPTH = 200
 var _globalInlineDepth = 0
 
 function pushText(
@@ -6189,11 +6189,8 @@ export function parser(
   source: string,
   options?: ParserInputOptions | null
 ): MarkdownToJSX.ASTNode[] {
-  if (source.charCodeAt(0) === $.CHAR_BYTE_ORDER_MARK) {
-    source = source.slice(1)
-  }
   return parseMarkdown(
-    source,
+    util.stripByteOrderMark(source),
     {
       inAnchor: false,
       inBlockQuote: false,
@@ -6213,7 +6210,7 @@ export function parseCodeFenced(
   p: number,
   state: MarkdownToJSX.State
 ): {
-  attrs: Record<string, any> | undefined
+  attrs: Record<string, unknown> | undefined
   end: number
   endPos: number
   lang: string | undefined
@@ -6229,7 +6226,7 @@ export function parseCodeFenced(
   ) as MarkdownToJSX.CodeBlockNode | null
   return node
     ? {
-        attrs: node.attrs as Record<string, any> | undefined,
+        attrs: node.attrs as Record<string, unknown> | undefined,
         end: _end,
         endPos: _end,
         lang: node.lang,

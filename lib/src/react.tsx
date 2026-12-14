@@ -26,7 +26,23 @@ try {
   }
 } catch {}
 
-function createRawElement(type: any, props: any, key: any): any {
+type ElementProps = Record<string, unknown> & {
+  children?: React.ReactNode
+  className?: string
+  key?: React.Key | null
+}
+
+type ElementFactory = (
+  tag: string,
+  props: ElementProps | null | undefined,
+  ...children: React.ReactNode[]
+) => React.ReactNode
+
+function createRawElement(
+  type: string | React.ElementType,
+  props: ElementProps,
+  key: React.Key | null | undefined
+): React.ReactElement {
   if (REACT_ELEMENT_TYPE !== null) {
     return {
       $$typeof: REACT_ELEMENT_TYPE,
@@ -38,7 +54,7 @@ function createRawElement(type: any, props: any, key: any): any {
       _store: {},
       _debugStack: null,
       _debugTask: null,
-    }
+    } as React.ReactElement
   }
   if (key != null) {
     props.key = key
@@ -47,10 +63,10 @@ function createRawElement(type: any, props: any, key: any): any {
 }
 
 function keyedJsxProps(
-  key: any,
-  attrs: Record<string, any> | null | undefined
-): Record<string, any> {
-  var props: Record<string, any> = { key }
+  key: React.Key | null | undefined,
+  attrs: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  var props: Record<string, unknown> = { key }
   if (attrs) {
     var jsx = util.htmlAttrsToJSXProps(attrs)
     for (var k in jsx) {
@@ -76,12 +92,12 @@ function render(
   node: MarkdownToJSX.ASTNode,
   output: MarkdownToJSX.ASTRender,
   state: MarkdownToJSX.State,
-  h: (tag: any, props: any, ...children: any[]) => any,
+  h: ElementFactory,
   sanitize: (value: string, tag: string, attribute: string) => string | null,
   slug: (input: string, defaultFn: (input: string) => string) => string,
   refs: { [key: string]: { target: string; title: string | undefined } },
   options: MarkdownToJSX.Options,
-  hJsx: (tag: any, props: any, ...children: any[]) => any
+  hJsx: ElementFactory
 ): React.ReactNode {
   switch (node.type) {
     case RuleType.blockQuote: {
@@ -114,7 +130,7 @@ function render(
       const decodedLang = node.lang
         ? util.decodeEntityReferences(node.lang)
         : ''
-      var codeProps: Record<string, any> = node.attrs
+      var codeProps: Record<string, unknown> = node.attrs
         ? util.htmlAttrsToJSXProps(
             util.withoutHandlerSource('code', node.attrs, options.overrides)
           )
@@ -480,19 +496,12 @@ function render(
 
 const createRenderer = (
   userRender: MarkdownToJSX.Options['renderRule'],
-  h: (
-    tag: MarkdownToJSX.HTMLTags,
-    props: Parameters<MarkdownToJSX.CreateElement>[1] & {
-      className?: string
-      id?: string
-    },
-    ...children: any[]
-  ) => any,
+  h: ElementFactory,
   sanitize: (value: string, tag: string, attribute: string) => string | null,
   slug: (input: string, defaultFn: (input: string) => string) => string,
   refs: { [key: string]: { target: string; title: string | undefined } },
   options: MarkdownToJSX.Options,
-  hJsx: (tag: any, props: any, ...children: any[]) => any
+  hJsx: ElementFactory
 ) => {
   var handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
     ast.map(node => ('text' in node ? node.text : ''))
@@ -572,14 +581,16 @@ const createRenderer = (
 const getTag = (
   tag: string,
   overrides: MarkdownToJSX.Overrides | undefined
-) => {
+): React.ElementType => {
   const override = util.get(overrides, tag, undefined)
-  return override
-    ? typeof override === 'function' ||
-      (typeof override === 'object' && 'render' in override)
-      ? override
-      : util.get(overrides, `${tag}.component`, tag)
-    : tag
+  return (
+    override
+      ? typeof override === 'function' ||
+        (typeof override === 'object' && 'render' in override)
+        ? override
+        : util.get(overrides, `${tag}.component`, tag)
+      : tag
+  ) as React.ElementType
 }
 
 /**
@@ -604,7 +615,7 @@ export function astToJSX(
   const compileHtml = (input: string) =>
     compiler(input, { ...opts, wrapper: null })
 
-  function _compilePropsJsx(props: Record<string, any>): void {
+  function _compilePropsJsx(props: Record<string, unknown>): void {
     for (var pkey in props) {
       var pval = props[pkey]
       if (
@@ -625,19 +636,20 @@ export function astToJSX(
   }
 
   function h(
-    tag: MarkdownToJSX.HTMLTags,
-    props: Parameters<MarkdownToJSX.CreateElement>[1] & {
-      className?: string
-      id?: string
-    },
-    ...children: any[]
-  ) {
-    var finalProps: any = props || {}
+    tag: string,
+    props: ElementProps | null | undefined,
+    ...children: React.ReactNode[]
+  ): React.ReactNode {
+    var finalProps: ElementProps = props || {}
 
-    var resolvedTag: any = tag
+    var resolvedTag: string | React.ElementType = tag
 
     if (hasOverrides) {
-      var overrideProps = util.get(opts.overrides, `${tag}.props`, {})
+      var overrideProps = util.get(
+        opts.overrides,
+        `${tag}.props`,
+        {}
+      ) as ElementProps
       resolvedTag = getTag(tag, opts.overrides)
       finalProps = {
         ...finalProps,
@@ -654,7 +666,7 @@ export function astToJSX(
     if (!customCreateElement) {
       var elKey = finalProps.key
       if (elKey != null) {
-        var keyless: any = {}
+        var keyless: ElementProps = {}
         for (var pk in finalProps) {
           if (pk !== 'key') {
             keyless[pk] = finalProps[pk]
@@ -673,7 +685,11 @@ export function astToJSX(
     return customCreateElement(resolvedTag, finalProps, ...children)
   }
 
-  function hJsx(tag: any, attrProps: any, ...children: any[]): any {
+  function hJsx(
+    tag: string,
+    attrProps: Record<string, unknown> | null | undefined,
+    ...children: React.ReactNode[]
+  ): React.ReactNode {
     var props =
       attrProps &&
       util.withoutHandlerSource(tag, attrProps, opts.overrides, getTag)
@@ -812,7 +828,7 @@ export function compiler(
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
 
-  return compile(markdown)
+  return compile(util.stripByteOrderMark(markdown))
 }
 
 /**

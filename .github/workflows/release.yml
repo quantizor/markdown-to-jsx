@@ -41,13 +41,13 @@ jobs:
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version-file: package.json
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Unit tests
-        run: bun test
+        run: (ulimit -S -t 10 && bun test)
 
       - name: Create Release Pull Request
         id: changesets

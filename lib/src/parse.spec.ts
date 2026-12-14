@@ -2750,7 +2750,7 @@ describe('description list parsing', () => {
 
     const children = dl.children!
     const htmlChildren = children.filter(
-      (c: any) => c.tag === 'dt' || c.tag === 'dd'
+      c => c.type === RuleType.htmlBlock && (c.tag === 'dt' || c.tag === 'dd')
     )
     expect(htmlChildren.length).toBe(6)
     expect((htmlChildren[0] as MarkdownToJSX.HTMLNode).tag).toBe('dt')
@@ -8301,30 +8301,32 @@ describe('text normalization edge cases', () => {
 describe('forward reference resolution: definitions may appear anywhere in the document, including after their first use inside nested containers, so every inline parse context sees the complete refs collection', () => {
   function findLinks(
     nodes: MarkdownToJSX.ASTNode[]
-  ): { target: string; text: string }[] {
-    const out: { target: string; text: string }[] = []
+  ): { target: string | null; text: string | undefined }[] {
+    const out: { target: string | null; text: string | undefined }[] = []
     const walk = (ns: MarkdownToJSX.ASTNode[]) => {
-      for (const n of ns as any[]) {
-        if (!n || typeof n !== 'object') {
-          continue
-        }
+      for (const n of ns) {
         if (n.type === RuleType.link) {
-          out.push({ target: n.target, text: n.children?.[0]?.text })
+          const first = n.children[0]
+          out.push({
+            target: n.target,
+            text: first?.type === RuleType.text ? first.text : undefined,
+          })
         }
-        if (Array.isArray(n.children)) {
+        if ('children' in n && Array.isArray(n.children)) {
           walk(n.children)
         }
-        if (Array.isArray(n.items)) {
+        if (
+          n.type === RuleType.orderedList ||
+          n.type === RuleType.unorderedList
+        ) {
           for (const item of n.items) {
             walk(item)
           }
         }
-        if (Array.isArray(n.header)) {
+        if (n.type === RuleType.table) {
           for (const cell of n.header) {
             walk(cell)
           }
-        }
-        if (Array.isArray(n.cells)) {
           for (const row of n.cells) {
             for (const cell of row) {
               walk(cell)

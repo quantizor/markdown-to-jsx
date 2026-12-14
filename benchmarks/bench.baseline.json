@@ -1,10 +1,10 @@
 {
   "timestamp": "2026-03-06T02:15:15.876Z",
-  "fastest": ["Bun.markdown [html] for inputs 1kB markdown string"],
+  "fastest": ["Bun.markdown [html] for inputs 18B markdown string"],
   "results": {
     "markdown-to-jsx (next) [parse]": [
       {
-        "name": "markdown-to-jsx (next) [parse] for inputs 1kB markdown string",
+        "name": "markdown-to-jsx (next) [parse] for inputs 18B markdown string",
         "options": {
           "async": false,
           "defer": false,
@@ -240,7 +240,7 @@
     ],
     "markdown-to-jsx (next) [jsx]": [
       {
-        "name": "markdown-to-jsx (next) [jsx] for inputs 1kB markdown string",
+        "name": "markdown-to-jsx (next) [jsx] for inputs 18B markdown string",
         "options": {
           "async": false,
           "defer": false,
@@ -488,7 +488,7 @@
     ],
     "markdown-to-jsx (next) [html]": [
       {
-        "name": "markdown-to-jsx (next) [html] for inputs 1kB markdown string",
+        "name": "markdown-to-jsx (next) [html] for inputs 18B markdown string",
         "options": {
           "async": false,
           "defer": false,

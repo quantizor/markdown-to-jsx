@@ -46,10 +46,16 @@ type VueAstRender = (
 const normalizeChildren = (output: VueChild[] | VueChild | null): VueChild[] =>
   Array.isArray(output) ? output : output === null ? [] : [output]
 
-const renderers: Record<
-  number,
-  (node: any, ctx: RenderContext) => VueChild[] | VueChild | null
-> = {
+type NodeRenderer<Node extends MarkdownToJSX.ASTNode = MarkdownToJSX.ASTNode> =
+  (node: Node, ctx: RenderContext) => VueChild[] | VueChild | null
+
+type NodeRenderers = {
+  [Type in MarkdownToJSX.ASTNode['type']]?: NodeRenderer<
+    Extract<MarkdownToJSX.ASTNode, { type: Type }>
+  >
+}
+
+const renderers: NodeRenderers = {
   [RuleType.blockQuote]: (node, { h, output, state, slug }) => {
     const props = {} as Record<string, unknown>
     let children = node.children
@@ -278,7 +284,7 @@ const renderers: Record<
         : util.sanitizeAndEncodeUrlTarget(node.target, sanitize, 'img', 'src')
     return h('img', {
       key: state.key,
-      alt: node.alt?.length > 0 ? node.alt : undefined,
+      alt: node.alt || undefined,
       title: node.title || undefined,
       src: src || undefined,
     } as Record<string, unknown>)
@@ -418,7 +424,7 @@ function render(
   refs: { [key: string]: { target: string; title: string | undefined } },
   options: VueOptions
 ): VueChild[] | VueChild | null {
-  const renderer = renderers[node.type]
+  const renderer = renderers[node.type] as NodeRenderer | undefined
   return renderer
     ? renderer(node, { h, output, state, sanitize, slug, refs, options })
     : null
@@ -780,15 +786,16 @@ export function compiler(
   const _slug = opts.slugify || util.slugify
   const _sanitize = opts.sanitizer || util.sanitizer
 
+  const source = util.stripByteOrderMark(markdown)
   const inline =
     opts.forceInline ||
-    !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(markdown))
+    !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(source))
   const parseOptions = parse.toParseOptions(opts)
 
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
 
-  const processedInput = inline ? markdown : util.prepareBlockInput(markdown)
+  const processedInput = inline ? source : util.prepareBlockInput(source)
 
   const astNodes = parse.parseMarkdown(
     processedInput,

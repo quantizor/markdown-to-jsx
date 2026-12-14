@@ -488,12 +488,25 @@ const htmlString2 = astToHTML(ast)
 ```typescript
 import { compiler, astToMarkdown, parser } from 'markdown-to-jsx/markdown'
 
-const normalizedMarkdown = compiler('Hello world\n===========\n\n* one\n* two')
-// '# Hello world\n\n- one\n- two'
+const normalizedMarkdown = compiler('你好世界\n========\n\n* 一\n* 二')
+// '# 你好世界\n\n- 一\n- 二'
 
 /** 或者使用 AST */
-const ast = parser('Hello world\n===========')
+const ast = parser('你好世界\n========')
 const normalizedMarkdown2 = astToMarkdown(ast)
+```
+
+两个选项决定 Markdown 的写出方式：
+
+- `useReferenceLinks` (默认 `false`) 将链接和图像写成引用式链接。每个链接或图像在文档末尾都有各自带编号的定义。
+- `useSetextHeaders` (默认 `false`) 将 1 级和 2 级标题写成以 `=` 或 `-` 作下划线的文本。3 到 6 级标题保留 `#`。
+
+```typescript
+compiler('# 标题\n\n参见[文档](https://example.com)。', {
+  useReferenceLinks: true,
+  useSetextHeaders: true,
+})
+// '标题\n==\n\n参见[文档][ref1]。\n\n[ref1]: https://example.com'
 ```
 
 如果代码块或行内代码的内容被当作原始 HTML 或链接读取时不安全，它会以带实体的 `<pre><code>` 或 `<code>` 形式写出，因为其他渲染器可能把它周围的标记读作原始 HTML。浏览器显示的字符相同，其他代码仍保留围栏或反引号。链接和图像地址中的控制字符以百分号编码 (`%01`) 写出，因此输出再次解析时含义不变。
@@ -522,7 +535,9 @@ const normalizedMarkdown2 = astToMarkdown(ast)
 | `slugify`                       | `function`                    | 内置    | 自定义标题 ID 的 Slug 生成。详见 [slugify](#optionsslugify)。                                                  |
 | `optimizeForStreaming`          | `boolean`                     | `false` | 抑制不完整 markdown 语法的渲染，适用于流式场景。详见 [流式 Markdown](#流式-markdown)。                         |
 | `tagfilter`                     | `boolean`                     | `true`  | 转义危险的 HTML 标签 (`script`, `iframe`, `style` 等)，使原始 HTML 无法运行脚本或接管页面。                                |
-| `wrapper`                       | `string \| component \| null` | `'div'` | 多个子元素的包装元素 (Markdown 以外的所有输出)。详见 [wrapper](#optionswrapper)。                          |
+| `useReferenceLinks`             | `boolean`                     | `false` | 将链接和图像写成引用式链接，每个都在文档末尾有各自带编号的定义 (仅限 Markdown 输出)。                                         |
+| `useSetextHeaders`              | `boolean`                     | `false` | 将 1 级和 2 级标题写成以 `=` 或 `-` 作下划线的形式，而不是 `#` (仅限 Markdown 输出)。                       |
+| `wrapper`                       | `string \| component \| null` | `'div'` | 多个子元素的包装元素 (Markdown 以外的所有输出；设置 `forceInline` 时为 `'span'`)。详见 [wrapper](#optionswrapper)。 |
 | `wrapperProps`                  | `object`                      | -       | 包装元素的属性 (Markdown 以外的所有输出)。详见 [wrapperProps](#optionswrapperprops)。                      |
 
 #### options.createElement
@@ -822,7 +837,7 @@ compiler('# 中文', { slugify: str => str })
 
 #### options.wrapper
 
-当有多个子元素要渲染时，编译器默认会将输出包装在 `div` 中。您可以通过将 `wrapper` 选项设置为字符串 (React 元素) 或组件来覆盖此默认设置。
+当有多个子元素要渲染时，编译器默认会将输出包装在 `div` 中，设置 `forceInline` 时则包装在 `span` 中。此时 HTML 编译器即使只有一个子元素，也会将其包装在 `span` 中。您可以通过将 `wrapper` 选项设置为字符串 (React 元素) 或组件来覆盖此默认设置。
 
 ```tsx
 const str = '# Heck Yes\n\nThis is great!'
