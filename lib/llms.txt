@@ -131,7 +131,7 @@ Shared across every renderer unless noted.
 | `renderRule`                    | `function`                    | -        | Intercept rendering per AST node, before anything else.                           |
 | `sanitizer`                     | `function`                    | built-in | Replace URL scheme sanitization. Signature `(value, tag, attribute)`.             |
 | `slugify`                       | `function`                    | built-in | Replace heading id generation from plain text content. Duplicate ids still get `-1`, `-2`, … suffixes. |
-| `tagfilter`                     | `boolean`                     | `true`   | Escape leading `<` on `script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, and kin; keep body and closer as inert text; allowed nested tags still render. |
+| `tagfilter`                     | `boolean`                     | `true`   | Escape leading `<` on GFM's `script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`, plus the page-wide `base`, `body`, `html`, `link`, `meta`; keep any body and closer as inert text; allowed nested tags still render; a written tag that `overrides` renames to a component or another tag (even a filtered one) renders as mapped, while a props-only override leaves it escaped. |
 | `wrapper`                       | `string \| component \| null` | `'div'`  | Element wrapping multiple children. `null` returns an array (a string in HTML output). Every output except markdown. |
 | `wrapperProps`                  | `object`                      | -        | Props for that wrapper. Every output except markdown.                             |
 
@@ -352,7 +352,7 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 ## Don't
 
 - Don't enable `evalUnserializableExpressions` on content you did not write. It runs `eval()` on JSX prop expressions. For untrusted input, look up handlers by name in `renderRule` instead.
-- Don't disable `tagfilter` for user-generated content; it is the guard that escapes `<script>` and friends while keeping their source visible as inert text.
+- Don't disable `tagfilter` for user-generated content; it is the guard that escapes `<script>` and the other filtered tags while keeping their source visible as inert text.
 - Don't reach for `dangerouslySetInnerHTML`. Raw HTML in the source already becomes real elements.
 - Don't call `compiler(..., { ast: true })`. That option is gone in v9; use `parser()`.
 - Don't pass `namedCodesToUnicode`. Removed in v9; the full HTML entity table is built in.
@@ -361,7 +361,7 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 
 - `ast: true` removed. Use `parser()`.
 - `namedCodesToUnicode` removed. All named entities decode by default.
-- `tagfilter` now defaults to `true`, so `script`, `iframe`, `style`, and similar tags are escaped (GFM leading-`<` form, body and closer kept) rather than rendered live. Pass `tagfilter: false` for the old behavior.
+- `tagfilter` now defaults to `true`, so `script`, `iframe`, `style`, and similar tags are escaped (GFM leading-`<` form, any body and closer kept) rather than rendered live. Pass `tagfilter: false` for the old behavior.
 - `parser`, `astToJSX`, `astToHTML`, `astToMarkdown`, `astToNative` and the per-renderer entry points are new in v9.
 - From v8: `MarkdownToJSX.ParserResult` is now `MarkdownToJSX.ASTNode`, and the `textBolded`/`textEmphasized`/`textMarked`/`textStrikethroughed` rule types collapsed into `RuleType.textFormatted` with a `tag` field.
 

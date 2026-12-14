@@ -118,7 +118,11 @@ function render(
 
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(
+          htmlNode.tag,
+          getTag(htmlNode.tag, options.overrides)
+        )
       ) {
         var filtered = util.getFilteredTagEmit(htmlNode)
         if (filtered.kind === 'literal') {
@@ -253,7 +257,11 @@ function render(
 
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(
+          htmlNode.tag,
+          getTag(htmlNode.tag, options.overrides)
+        )
       ) {
         var filteredSc = util.getFilteredTagEmit(htmlNode)
         return h(

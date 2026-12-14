@@ -486,9 +486,15 @@ declare namespace MarkdownToJSX {
     ignoreHTMLBlocks?: boolean
 
     /**
-     * Enable GFM tagfilter extension to filter potentially dangerous HTML tags.
-     * When enabled, the following tags are escaped: title, textarea, style, xmp,
-     * iframe, noembed, noframes, script, plaintext.
+     * Escape dangerous raw HTML tags by neutralizing each tag's leading `<`,
+     * so the tag shows as inert text. Covers the tags of the GFM tagfilter
+     * extension (title, textarea, style, xmp, iframe, noembed, noframes,
+     * script, plaintext) plus base, body, html, link, and meta, which change
+     * the whole page from anywhere in the document. The filter reads the
+     * written tag name: a tag that `overrides` renames to a component or to
+     * another tag renders as mapped, even when the target is a filtered tag,
+     * while a props-only override leaves the tag escaped. The markdown output
+     * applies no filter.
      * https://github.github.com/gfm/#disallowed-raw-html-extension-
      * @default true
      */

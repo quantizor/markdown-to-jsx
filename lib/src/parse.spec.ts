@@ -4441,6 +4441,32 @@ describe('lazy continuation of a blockquote or list item', () => {
     )
   })
 
+  it('drops the lazy line marker from an HTML block that a blockquote lazy line continues', () => {
+    expect(p.parser('> <x-y>a\nh')).toEqual([
+      {
+        type: RuleType.blockQuote,
+        children: [
+          {
+            type: RuleType.htmlBlock,
+            tag: 'x-y',
+            attrs: {},
+            _rawAttrs: '',
+            children: [
+              {
+                type: RuleType.paragraph,
+                children: [{ type: RuleType.text, text: 'a\nh' }],
+              },
+            ],
+            _rawBody: 'a\nh\n',
+            text: 'a\nh\n',
+            _verbatim: true,
+            _isClosingTag: false,
+          },
+        ],
+      },
+    ])
+  })
+
   it.each([
     ['> a\nb\n> ---', '<blockquote><h2 id="ab">a\nb</h2></blockquote>'],
     [
@@ -4540,6 +4566,7 @@ This is paragraph after the unordered nested list.`
         {
           "_isClosingTag": false,
           "_rawAttrs": "",
+          "_rawOpen": "<br>",
           "_reparseSource": undefined,
           "_verbatim": false,
           "attrs": {},
@@ -8637,6 +8664,74 @@ describe('inline Type 1 htmlBlock shape', () => {
   })
 })
 
+describe('a type 1 HTML block closer needs the whole tag name', () => {
+  it.each([
+    ['<pre>x</preamble> y</pre>', 'x</preamble> y', '</pre>'],
+    ['<script>a</scripts>b</script>', 'a</scripts>b', '</script>'],
+    ['<pre>x</PRE  > t', 'x', '</PRE  > t'],
+    ['<pre>x</pre\n>y', 'x', '</pre\n>y'],
+    ['<pre>x</pre', 'x', '</pre'],
+    ['<pre>x</pre/> tail', 'x', '</pre/> tail'],
+    ['<script>a</script/>b', 'a', '</script/>b'],
+    ['<pre>x</pre\f>y', 'x', '</pre\f>y'],
+    [
+      '<textarea title="</textarea/"><script>alert(1)</script></textarea>',
+      '<script>alert(1)</script>',
+      '</textarea>',
+    ],
+    ['<pre title="</pre>">x</pre>', 'x', '</pre>'],
+    ['<script title="</script>">alert(1)</script>', 'alert(1)', '</script>'],
+  ])('splits %j into the body %j and the closer %j', (input, rawBody, rawClose) => {
+    const node = p.parser(input)[0] as MarkdownToJSX.HTMLNode
+    expect({ rawBody: node._rawBody, rawClose: node._rawClose }).toEqual({
+      rawBody,
+      rawClose,
+    })
+  })
+
+  it('treats a lone </preamble> as no closer, so the block holds all of its text', () => {
+    const node = p.parser('<pre>x</preamble>')[0] as MarkdownToJSX.HTMLNode
+    expect({
+      rawBody: node._rawBody,
+      rawClose: node._rawClose,
+      rawOuter: node._rawOuter,
+    }).toEqual({
+      rawBody: undefined,
+      rawClose: undefined,
+      rawOuter: '<pre>x</preamble>',
+    })
+  })
+})
+
+describe('textAfterRawCloser', () => {
+  it.each([
+    ['</pre>', ''],
+    ['</pre>tail <b>x</b>', 'tail <b>x</b>'],
+    ['</SCRIPT\t>after', 'after'],
+    ['</pre >a>b', 'a>b'],
+    ['</pre a="><b>live</b>">', ''],
+    ['</pre a="><b>live</b>">tail', 'tail'],
+    ["</pre a='>'>tail", 'tail'],
+    ['</pre', ''],
+    ['</pre a="x>tail', ''],
+    ['</pre 1>tail', 'tail'],
+    ['</pre @a>tail', 'tail'],
+    ['</script a="b"c>tail', 'tail'],
+    ['</pre a"b>tail', 'tail'],
+    ['</pre a={>}>tail', '}>tail'],
+    ['</pre ="x>y">tail', 'y">tail'],
+    ['</pre a = "x>y">tail', 'tail'],
+    ['</pre a=b/>tail', 'tail'],
+    ['</pre a=>tail', 'tail'],
+    ['</pre/>tail', 'tail'],
+    ['</pre a=/>tail', 'tail'],
+    ['</pre\f>tail', 'tail'],
+    ['</pre 1>\n\n# Heading\n\nmore text', '\n\n# Heading\n\nmore text'],
+  ])('writes %j as %j', (rawClose, expected) => {
+    expect(p.textAfterRawCloser(rawClose)).toBe(expected)
+  })
+})
+
 describe('component-like HTML blank-line nesting (#870)', () => {
   it('nests heading and paragraph inside a PascalCase component', () => {
     const result = p.parser(`<MyComponent>
@@ -9458,6 +9553,7 @@ describe('a tag that matches an override is a component, and every other tag is 
             {
               _isClosingTag: false,
               _rawAttrs: ' src=x',
+              _rawOpen: '<img src=x>',
               _verbatim: false,
               attrs: { src: 'x' },
               children: [],

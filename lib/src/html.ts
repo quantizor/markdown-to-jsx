@@ -486,7 +486,11 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
           rawAttrsValue +
           formatAttributes(overrideProps)
       }
-      if (ctx.tagfilter && util.shouldFilterTag(tag)) {
+      if (
+        ctx.tagfilter &&
+        util.shouldFilterTag(defaultTag) &&
+        !util.isRenamedTag(defaultTag, tag)
+      ) {
         var filtered = util.getFilteredTagEmit(htmlNode, screenFilteredBody)
         if (filtered.kind === 'literal') {
           return util.applyTagFilterToText(filtered.literal)
@@ -527,14 +531,32 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       }
       if (htmlNode._verbatim && !htmlNode._isClosingTag) {
         var tagLower = tag.toLowerCase()
-        var isType1Block = parse.isType1Block(tagLower)
+        var isType1Block =
+          parse.isType1Block(tagLower) ||
+          parse.isType1Block(defaultTag.toLowerCase())
         if (isType1Block) {
-          var type1BodyAndClose =
-            (htmlNode._rawBody || '') + (htmlNode._rawClose || `</${tag}>`)
-          var type1Content = ctx.tagfilter
-            ? util.applyTagFilterToText(type1BodyAndClose)
-            : type1BodyAndClose
-          return `<${tag}${attrsStr}>${type1Content}`
+          if (util.isRenamedTag(defaultTag, tag) && htmlNode._rawClose) {
+            var type1TrailingText = parse.textAfterRawCloser(htmlNode._rawClose)
+            return (
+              `<${tag}${attrsStr}>` +
+              (ctx.tagfilter
+                ? util.applyTagFilterToText(htmlNode._rawBody || '')
+                : htmlNode._rawBody || '') +
+              (util.isVoidElement(tag) ? '' : `</${tag}>`) +
+              (ctx.tagfilter
+                ? util.applyTagFilterToText(type1TrailingText)
+                : type1TrailingText)
+            )
+          }
+          var type1WrittenContent =
+            (htmlNode._rawBody || '') + (htmlNode._rawClose || '')
+          return (
+            `<${tag}${attrsStr}>` +
+            (ctx.tagfilter
+              ? util.applyTagFilterToText(type1WrittenContent)
+              : type1WrittenContent) +
+            (htmlNode._rawClose ? '' : `</${tag}>`)
+          )
         }
         var bodyAndClose =
           (htmlNode._rawBody || '') + (htmlNode._rawClose || '')
@@ -618,7 +640,11 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       var scTag = ctx.hasOverrides
         ? util.getTag(scDefaultTag, ctx.overrides)
         : scDefaultTag
-      if (ctx.tagfilter && util.shouldFilterTag(scTag)) {
+      if (
+        ctx.tagfilter &&
+        util.shouldFilterTag(scDefaultTag) &&
+        !util.isRenamedTag(scDefaultTag, scTag)
+      ) {
         var filteredSc = util.getFilteredTagEmit(scNode)
         return util.applyTagFilterToText(
           filteredSc.kind === 'literal'
@@ -638,7 +664,11 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
           ctx
         )
       }
-      if (scNode._rawOpen) {
+      var isRenamedFilteredTag =
+        ctx.tagfilter &&
+        util.shouldFilterTag(scDefaultTag) &&
+        util.isRenamedTag(scDefaultTag, scTag)
+      if (scNode._rawOpen && !isRenamedFilteredTag) {
         return ctx.tagfilter
           ? util.applyTagFilterToText(scNode._rawOpen)
           : scNode._rawOpen
@@ -651,7 +681,9 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         scOverrideProps
       )
       var scAttrsStr = formatAttributes(scMergedAttrs)
-      return `<${scTag}${scAttrsStr} />`
+      return isRenamedFilteredTag && !util.isVoidElement(scTag)
+        ? `<${scTag}${scAttrsStr}></${scTag}>`
+        : `<${scTag}${scAttrsStr} />`
     }
 
     case RuleType.image: {

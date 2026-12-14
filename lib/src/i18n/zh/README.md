@@ -78,7 +78,7 @@
 /** v9 */ compiler('&le; symbol')
 ```
 
-- **`tagfilter` 默认启用**：危险的 HTML 标签 (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`) 在 React、HTML、Solid、Vue 和 React Native 输出中默认都会被转义。与 GFM 一致，仅中和每个标签开头的 `<`；正文和结束标签仍以惰性文本形式可见，且过滤父标签内的允许嵌套标签仍会正常渲染。
+- **`tagfilter` 默认启用**：危险的 HTML 标签 (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`, `base`, `body`, `html`, `link`, `meta`) 在 React、HTML、Solid、Vue 和 React Native 输出中默认都会被转义。最后五个超出了 GFM 的列表，因为它们无论出现在文档何处都会改变整个页面：`base` 会把所有相对链接和图像指向另一个站点，零散的 `body` 或 `html` 标签可能改变宿主页面的样式或将其隐藏，`meta` 刷新会让页面跳转，`link` 样式表会加载他人的 CSS。与 GFM 一致，仅中和每个标签开头的 `<`；标签的任何内容和结束标签仍以惰性文本形式可见，且过滤父标签内的允许嵌套标签仍会正常渲染。
 
 ```typescript
 /** v8 */ 标签被渲染为 JSX 元素
@@ -521,7 +521,7 @@ const normalizedMarkdown2 = astToMarkdown(ast)
 | `sanitizer`                     | `function`                    | 内置    | 自定义 URL 清理函数。详见 [sanitizer](#optionssanitizer)。                                                     |
 | `slugify`                       | `function`                    | 内置    | 自定义标题 ID 的 Slug 生成。详见 [slugify](#optionsslugify)。                                                  |
 | `optimizeForStreaming`          | `boolean`                     | `false` | 抑制不完整 markdown 语法的渲染，适用于流式场景。详见 [流式 Markdown](#流式-markdown)。                         |
-| `tagfilter`                     | `boolean`                     | `true`  | 转义危险的 HTML 标签 (`script`, `iframe`, `style` 等) 以防止 XSS。                                             |
+| `tagfilter`                     | `boolean`                     | `true`  | 转义危险的 HTML 标签 (`script`, `iframe`, `style` 等)，使原始 HTML 无法运行脚本或接管页面。                                |
 | `wrapper`                       | `string \| component \| null` | `'div'` | 多个子元素的包装元素 (Markdown 以外的所有输出)。详见 [wrapper](#optionswrapper)。                          |
 | `wrapperProps`                  | `object`                      | -       | 包装元素的属性 (Markdown 以外的所有输出)。详见 [wrapperProps](#optionswrapperprops)。                      |
 

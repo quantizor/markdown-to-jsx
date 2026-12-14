@@ -157,10 +157,12 @@ function render(
 
     case RuleType.htmlBlock: {
       const htmlNode = node as MarkdownToJSX.HTMLNode
+      const resolvedBlockTag = getTag(htmlNode.tag, options.overrides)
 
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(htmlNode.tag, resolvedBlockTag)
       ) {
         var filtered = util.getFilteredTagEmit(htmlNode)
         if (filtered.kind === 'literal') {
@@ -196,7 +198,10 @@ function render(
           const textContent = util.tagfilterEnabled(options)
             ? util.applyTagFilterToText(type1Body)
             : type1Body
-          if (tagLower === 'textarea') {
+          if (
+            typeof resolvedBlockTag === 'string' &&
+            resolvedBlockTag.toLowerCase() === 'textarea'
+          ) {
             var taProps = keyedJsxProps(
               state.key,
               util.withoutHandlerSource(node.tag, node.attrs, options.overrides)
@@ -332,7 +337,11 @@ function render(
 
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(
+          htmlNode.tag,
+          getTag(htmlNode.tag, options.overrides)
+        )
       ) {
         var filteredSc = util.getFilteredTagEmit(htmlNode)
         return h(

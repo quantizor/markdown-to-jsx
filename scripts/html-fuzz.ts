@@ -2,6 +2,7 @@ import process from 'node:process'
 import { marked } from 'marked'
 import { micromark } from 'micromark'
 import { type DefaultTreeAdapterTypes, parseFragment } from 'parse5'
+import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { compiler as htmlCompiler } from '../lib/src/html.ts'
 import {
@@ -57,6 +58,8 @@ const FRAGMENTS = [
   '<a title="</title>',
   '<a title="</style>',
   '<a title="</textarea>',
+  '<textarea title="</textarea/">',
+  '<pre title="</pre>">',
   '">',
   '<div x={a>',
   '<Foo x={a>',
@@ -91,6 +94,22 @@ const FRAGMENTS = [
   '<noembed>',
   '<noframes>',
   '<plaintext>',
+  '<base ',
+  '<link ',
+  '<meta ',
+  '<body ',
+  '<html ',
+  '<Link ',
+  '<Textarea>',
+  '<SCRIPT>',
+  '</SCRIPT>',
+  '<Iframe ',
+  '<META ',
+  '<Base ',
+  '<STYLE>',
+  '</Style>',
+  'href=//e.example ',
+  'rel=stylesheet ',
   '<pre>',
   '</pre>',
   '<constructor>',
@@ -404,7 +423,12 @@ const DANGEROUS_SCHEME_R = /^(?:javascript|vbscript|data(?!:image)):/i
 const BRACE_OBJECT_VALUE_R = /^\{\s*[[{]/
 
 const TAGFILTER_TAGS = new Set([
+  'base',
+  'body',
+  'html',
   'iframe',
+  'link',
+  'meta',
   'noembed',
   'noframes',
   'plaintext',
@@ -426,6 +450,24 @@ const READING_CHANGING_OVERRIDES = {
   pre: { component: 'div' },
   span: { component: 'textarea' },
   x: { component: 'div' },
+}
+const OverrideComponent = (props: { children?: ReactNode }) =>
+  createElement('em', null, props.children)
+
+const SELF_NAMED_FILTERED_OVERRIDES = {
+  base: { component: 'base' },
+  iframe: { component: 'iframe' },
+  meta: { component: 'meta' },
+  noembed: { component: 'NOEMBED' },
+  script: { component: 'script', props: { nonce: 'n' } },
+  style: { component: 'style' },
+}
+
+const FILTERED_NAME_OVERRIDES = {
+  ...SELF_NAMED_FILTERED_OVERRIDES,
+  Link: OverrideComponent,
+  Textarea: OverrideComponent,
+  title: { component: 'span' },
 }
 const CHAR_BRACE_OPEN = 0x7b
 
@@ -585,7 +627,11 @@ function findPropDanger(tree: unknown, source: string): string | undefined {
   }
   const props = element.p ?? element.props ?? {}
   const tag = element.t ?? element.type
-  const isComponentTag = typeof tag === 'string' && /^[A-Z]/.test(tag)
+  if (typeof tag === 'string' && TAGFILTER_TAGS.has(tag.toLowerCase())) {
+    return `live <${tag}>`
+  }
+  const isComponentTag =
+    tag !== undefined && (typeof tag !== 'string' || /^[A-Z]/.test(tag))
   for (const name of Object.keys(props)) {
     const value = props[name]
     const target = name.replace(SOLID_TARGET_PREFIX_R, '').toLowerCase()
@@ -663,6 +709,11 @@ function readDownstream(
 
 const SINKS = {
   html: source => readHtmlOutput(htmlCompiler(source), source),
+  'html-self-named-filtered-overrides': source =>
+    readHtmlOutput(
+      htmlCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
+      source
+    ),
   'html-registered': source =>
     readHtmlOutput(
       htmlCompiler(source, { overrides: REGISTERED_OVERRIDES }),
@@ -686,9 +737,26 @@ const SINKS = {
       ? 'the parser lazy line marker reached the AST'
       : undefined,
   solid: source => findPropDanger(solidCompiler(source), source),
+  'solid-self-named-filtered-overrides': source =>
+    findPropDanger(
+      solidCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
+      source
+    ),
   vue: source => findPropDanger(vueCompiler(source), source),
+  'vue-self-named-filtered-overrides': source =>
+    findPropDanger(
+      vueCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
+      source
+    ),
   react: source => {
     const tree = reactCompiler(source)
+    return (
+      readAsBrowser(renderToStaticMarkup(tree), source) ??
+      findPropDanger(tree, source)
+    )
+  },
+  'react-filtered-name-overrides': source => {
+    const tree = reactCompiler(source, { overrides: FILTERED_NAME_OVERRIDES })
     return (
       readAsBrowser(renderToStaticMarkup(tree), source) ??
       findPropDanger(tree, source)

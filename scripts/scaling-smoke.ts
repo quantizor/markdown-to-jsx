@@ -355,6 +355,26 @@ const shapes: Array<{
   },
   {
     compile: true,
+    make: n => `<!X><?${'<a '.repeat(n)}`,
+    name: 'markdown-raw-hidden-tags-instruction-no-end',
+  },
+  {
+    compile: true,
+    make: n => `<!X><!--${'<a>'.repeat(n)}`,
+    name: 'markdown-raw-hidden-tags-comment-no-end',
+  },
+  {
+    compile: true,
+    make: n => `<!X><![CDATA[${'<a '.repeat(n)}>`,
+    name: 'markdown-raw-hidden-tags-cdata-one-close',
+  },
+  {
+    compile: true,
+    make: n => `<!X>${'<?x<a>\n'.repeat(n)}`,
+    name: 'markdown-raw-hidden-tags-instruction-lines',
+  },
+  {
+    compile: true,
     make: n => `<div>\n\n${'<?\n'.repeat(n)}</div>`,
     name: 'markdown-raw-openers-past-blank-line',
   },

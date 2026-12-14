@@ -1586,6 +1586,147 @@ describe('html compiler', () => {
         '<script>x</script>'
       )
     })
+
+    it.each([
+      [
+        'base',
+        '<base href="https://evil.example/">',
+        '&lt;base href="https://evil.example/">',
+      ],
+      [
+        'meta',
+        '<meta http-equiv="refresh" content="0;url=https://evil.example">',
+        '&lt;meta http-equiv="refresh" content="0;url=https://evil.example">',
+      ],
+      [
+        'link',
+        '<link rel="stylesheet" href="https://evil.example/x.css">',
+        '&lt;link rel="stylesheet" href="https://evil.example/x.css">',
+      ],
+      ['body', '<body style="display:none">', '&lt;body style="display:none">'],
+      ['html', '<html dir="rtl">', '&lt;html dir="rtl">'],
+      [
+        'self-closed meta',
+        '<meta charset="utf-8" />',
+        '&lt;meta charset="utf-8" />',
+      ],
+      ['self-closed title', '<title />', '&lt;title />'],
+    ])('tagfilter escapes %s, which changes the whole page (relative URL base, redirect, stylesheet, body or root attributes), as block and inline text without a synthesized closer and with the author slash kept', (_tag, source, block) => {
+      expect(compiler(source)).toBe(block)
+      expect(compiler(`a ${source} b`)).toBe(`<p>a ${block} b</p>`)
+    })
+
+    it('tagfilter keeps a closer the author wrote for a void tag, and adds none when the author wrote none', () => {
+      expect(compiler('<base href=x></base>')).toBe(
+        '<div>&lt;base href=x>&lt;/base></div>'
+      )
+      expect(compiler('<base href=x>')).toBe('&lt;base href=x>')
+      expect(
+        astToHTML([
+          {
+            type: RuleType.htmlBlock,
+            tag: 'base',
+            attrs: { href: 'x' },
+            children: [],
+          },
+        ])
+      ).toBe('&lt;base href="x">')
+    })
+
+    describe('tagfilter honors an override that renames the tag', () => {
+      it('renders a block tag named like a filtered tag as the tag its override resolves to', () => {
+        expect(
+          compiler('<Link href="/docs" />', {
+            overrides: { Link: { component: 'a' } },
+          })
+        ).toBe('<a href="/docs" ></a>')
+      })
+
+      it('keeps an unregistered tag named like a filtered tag as inert text, since a browser reads it as the filtered tag', () => {
+        expect(compiler('<Link href="/docs" />')).toBe(
+          '&lt;Link href="/docs" />'
+        )
+      })
+
+      it.each([
+        [{ base: 'span' }],
+        [{ base: { component: 'span' } }],
+      ])('renders a filtered tag whose override resolves to another tag as that tag, block and inline: %j', overrides => {
+        expect(compiler('<base href="/x" />', { overrides })).toBe(
+          '<span href="/x" ></span>'
+        )
+        expect(compiler('hi <base href="/x"> there', { overrides })).toBe(
+          '<p>hi <span href="/x"></span> there</p>'
+        )
+      })
+
+      it('does not escape a tag whose override resolves to a filtered tag, block and inline', () => {
+        const overrides = { Foo: { component: 'base' } }
+        expect(compiler('<Foo href="/x"></Foo>', { overrides })).toBe(
+          '<Foo href="/x"></Foo>'
+        )
+        expect(compiler('hi <Foo>t</Foo> there', { overrides })).toBe(
+          '<p>hi <base> there</p>'
+        )
+        expect(compiler('hi <Foo href="/x"> there', { overrides })).toBe(
+          '<p>hi <Foo href="/x"> there</p>'
+        )
+      })
+
+      it('writes a self-closing Embed block whose override resolves to iframe as that iframe, and an inline one as written', () => {
+        const overrides = { Embed: { component: 'iframe' } }
+        expect(
+          compiler('<Embed src="https://x.example/v" />', { overrides })
+        ).toBe('<iframe src="https://x.example/v" ></iframe>')
+        expect(
+          compiler('a <Embed src="https://x.example/v" /> b', { overrides })
+        ).toBe('<p>a <Embed src="https://x.example/v" /> b</p>')
+      })
+
+      it('writes an inline self-closing tag whose override resolves to an unfiltered tag as written', () => {
+        const overrides = { Card: 'aside' }
+        expect(compiler('a <Card /> b', { overrides })).toBe(
+          '<p>a <Card /> b</p>'
+        )
+        expect(compiler('<Card />', { overrides })).toBe('<aside ></aside>')
+      })
+
+      it('keeps a filtered tag inert when its override only adds props', () => {
+        const overrides = { iframe: { props: { title: 'x' } } }
+        expect(
+          compiler('<iframe src="https://x.example/v"></iframe>', { overrides })
+        ).toBe('&lt;iframe src="https://x.example/v">&lt;/iframe>')
+        expect(
+          compiler('a <iframe src="https://x.example/v" /> b', { overrides })
+        ).toBe('<p>a &lt;iframe src="https://x.example/v" /> b</p>')
+      })
+
+      it.each([
+        [
+          '<SCRIPT>alert(1)</SCRIPT>',
+          { script: { component: 'script', props: { nonce: 'n' } } },
+          '&lt;SCRIPT>alert(1)&lt;/SCRIPT>',
+        ],
+        [
+          '<Iframe src="https://x.example/v"></Iframe>',
+          { iframe: { component: 'iframe' } },
+          '&lt;Iframe src="https://x.example/v">&lt;/Iframe>',
+        ],
+        ['<Base href="/x" />', { base: 'base' }, '&lt;Base href="/x" />'],
+        [
+          'a <Base href="/x" /> b',
+          { base: 'base' },
+          '<p>a &lt;Base href="/x" /> b</p>',
+        ],
+        [
+          '<META http-equiv=refresh content="0;url=x">',
+          { meta: { component: 'meta', props: { a: 1 } } },
+          '&lt;META http-equiv=refresh content="0;url=x">',
+        ],
+      ])('keeps %j inert when its override names the same tag in another case: %j', (input, overrides, expected) => {
+        expect(compiler(input, { overrides })).toBe(expected)
+      })
+    })
   })
 
   describe('strips dangerous attributes from raw HTML, which the html string compiler emits verbatim, making it the strictest test of the parser-level stripping', () => {
@@ -1645,24 +1786,31 @@ describe('html compiler', () => {
       ['0;javascript:alert(1)'],
       ['  5 , url=javascript:alert(1)'],
     ])('strips a meta refresh content whose URL is dangerous: %s', content => {
-      expect(compiler(`<meta http-equiv="refresh" content="${content}">`)).toBe(
-        '<meta http-equiv="refresh">'
-      )
+      expect(
+        compiler(`<meta http-equiv="refresh" content="${content}">`, {
+          tagfilter: false,
+        })
+      ).toBe('<meta http-equiv="refresh">')
     })
 
     it('keeps a meta refresh content whose URL is safe', () => {
       expect(
-        compiler('<meta http-equiv="refresh" content="0;url=https://x.y">')
+        compiler('<meta http-equiv="refresh" content="0;url=https://x.y">', {
+          tagfilter: false,
+        })
       ).toBe('<meta http-equiv="refresh" content="0;url=https://x.y">')
       expect(
         compiler(
-          '<meta http-equiv="refresh" content="5; URL=/next?a=javascript:x">'
+          '<meta http-equiv="refresh" content="5; URL=/next?a=javascript:x">',
+          { tagfilter: false }
         )
       ).toBe(
         '<meta http-equiv="refresh" content="5; URL=/next?a=javascript:x">'
       )
       expect(
-        compiler('<meta name="description" content="data: files and url=x">')
+        compiler('<meta name="description" content="data: files and url=x">', {
+          tagfilter: false,
+        })
       ).toBe('<meta name="description" content="data: files and url=x">')
     })
 
@@ -3994,6 +4142,10 @@ describe('markup a browser reads differently from the parser', () => {
       '<![CDATA[\n<![CDATA[]]]>\n\n```\n<img src=x onerror=alert(1)>\n```',
       '<div><![CDATA[\n<![CDATA[]]]>\n<pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre></div>',
     ],
+    [
+      '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<div><!X><?x\n<p>foo ?&gt;- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)</p></div>',
+    ],
   ])('renders %j as %j', (input, expected) => {
     expect(compiler(input)).toBe(expected)
   })
@@ -4013,7 +4165,7 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<b/>\n\n```\n<img src=x onerror=alert(1)>\n```',
-      '<div><b></b><pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre></div>',
+      '<div><script></script><pre><code>&lt;img src=x onerror=alert(1)&gt;</code></pre></div>',
       'b',
       'script',
     ],
@@ -4025,7 +4177,7 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<pre/>`<img src=x onerror=alert(1)>`',
-      '<pre><p><code>&lt;img src=x onerror=alert(1)&gt;</code></p></pre>',
+      '<script>`<img src=x>`</script>',
       'pre',
       'script',
     ],
@@ -4037,13 +4189,64 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<pre>\n<a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)>\n</pre>',
-      '<div><a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)></pre>',
+      '<div><a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)></div>',
       'pre',
       'div',
+    ],
+    ['<pre>x</pre>', '<script>x</script>', 'pre', 'script'],
+    ['<pre>x</pre>', '<div>x</div>', 'pre', 'div'],
+    ['<pre>\nx\n</pre>', '<script>x</script>', 'pre', 'script'],
+    ['<pre>x</pre> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</PRE  > tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre a="><b>live</b>">', '<div>x</div>', 'pre', 'div'],
+    ['<pre>x</pre a="><b>live</b>"> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre', '<div>x</div>', 'pre', 'div'],
+    ['<pre>x</pre>', '<br>x', 'pre', 'br'],
+    ['<pre>x</preamble> y</pre>', '<div>x</preamble> y</div>', 'pre', 'div'],
+    ['<script>x</script>', '<div>x</div>', 'script', 'div'],
+    [
+      '<pre>x</pre 1>\n\n# Heading\n\nmore text',
+      '<div>x</div>\n\n# Heading\n\nmore text',
+      'pre',
+      'div',
+    ],
+    ['<pre>x</pre @a> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<script>x</script a="b"c> tail', '<div>x</div> tail', 'script', 'div'],
+    ['<pre>x</pre a"b> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre a={>}> tail', '<div>x</div>}> tail', 'pre', 'div'],
+    ['<pre>x</pre/> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<script>alert(1)</script/>', '<div>alert(1)</div>', 'script', 'div'],
+    [
+      '<!DOCTYPE html><?x > ﻿\n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<div><!DOCTYPE html><?x > ﻿\n<p>&lt;a title=&quot;?&gt;- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)</p></div>',
+      'b',
+      'script',
     ],
   ])('renders %j as %j when %j is renamed to %j', (input, expected, tag, component) => {
     expect(compiler(input, { overrides: { [tag]: { component } } })).toBe(
       expected
+    )
+  })
+
+  it.each([
+    ['<script>alert(1)</script/>', '<div>alert(1)</div>'],
+    ['<script>alert(1)</script 1>\n\nmore', '<div>alert(1)</div>\n\nmore'],
+  ])('renders %j as %j with tagfilter off when script is renamed to div', (input, expected) => {
+    expect(
+      compiler(input, {
+        overrides: { script: { component: 'div' } },
+        tagfilter: false,
+      })
+    ).toBe(expected)
+  })
+
+  it('keeps a closer written inside a type 1 opener quoted value from ending the block, so a nested script stays escaped', () => {
+    expect(
+      compiler(
+        '<textarea title="</textarea/"><script>alert(1)</script></textarea>'
+      )
+    ).toBe(
+      '&lt;textarea title="&lt;/textarea/">&lt;script>alert(1)&lt;/script>&lt;/textarea>'
     )
   })
 

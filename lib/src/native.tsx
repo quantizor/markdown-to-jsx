@@ -643,7 +643,8 @@ function render(
       const htmlNode = node as MarkdownToJSX.HTMLNode
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(htmlNode.tag, getTag(htmlNode.tag, ctx.overrides))
       ) {
         var filtered = util.getFilteredTagEmit(htmlNode)
         if (filtered.kind === 'literal') {
@@ -805,7 +806,8 @@ function render(
       const htmlNode = node as MarkdownToJSX.HTMLSelfClosingNode
       if (
         util.tagfilterEnabled(options) &&
-        util.shouldFilterTag(htmlNode.tag)
+        util.shouldFilterTag(htmlNode.tag) &&
+        !util.isRenamedTag(htmlNode.tag, getTag(htmlNode.tag, ctx.overrides))
       ) {
         var filteredSc = util.getFilteredTagEmit(htmlNode)
         return h(

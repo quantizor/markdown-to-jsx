@@ -110,7 +110,11 @@ const renderers: Record<
   [RuleType.htmlBlock]: (node: MarkdownToJSX.HTMLNode, ctx) => {
     const { h, state, options, output, sanitize, slug, refs } = ctx
 
-    if (util.tagfilterEnabled(options) && util.shouldFilterTag(node.tag)) {
+    if (
+      util.tagfilterEnabled(options) &&
+      util.shouldFilterTag(node.tag) &&
+      !util.isRenamedTag(node.tag, getTag(node.tag, options.overrides))
+    ) {
       var filtered = util.getFilteredTagEmit(node)
       if (filtered.kind === 'literal') {
         return h('span', { key: state.key }, filtered.literal)
@@ -247,7 +251,11 @@ const renderers: Record<
     node: MarkdownToJSX.HTMLSelfClosingNode,
     { h, state, options }
   ) => {
-    if (util.tagfilterEnabled(options) && util.shouldFilterTag(node.tag)) {
+    if (
+      util.tagfilterEnabled(options) &&
+      util.shouldFilterTag(node.tag) &&
+      !util.isRenamedTag(node.tag, getTag(node.tag, options.overrides))
+    ) {
       var filteredSc = util.getFilteredTagEmit(node)
       return h(
         'span',

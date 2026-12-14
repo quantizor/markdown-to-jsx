@@ -336,6 +336,18 @@ export var CASES: HarnessCase[] = [
     ],
   },
   {
+    id: 'tagfilter-page-wide-tags',
+    md: '<meta http-equiv="refresh" content="0;url=https://e.example/">\n\n<link rel="stylesheet" href="https://e.example/x.css">',
+    dom: [
+      { sel: 'meta', absent: true },
+      { sel: 'link', absent: true },
+      {
+        sel: 'span',
+        text: '<meta http-equiv="refresh" content="0;url=https://e.example/">',
+      },
+    ],
+  },
+  {
     id: 'tagfilter-off-script-plain',
     md: '<script type="text/plain">hello</script>',
     options: { tagfilter: false },

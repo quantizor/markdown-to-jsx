@@ -2,13 +2,14 @@ import { $ } from './constants.ts'
 import {
   indexOfCi,
   isASCIILetter,
-  lastIndexOfCi,
+  isType1Block,
   matchesFolded,
   type ParserInputOptions,
   parseMarkdown,
   parser,
   stripDangerousHtml,
   TYPE1_TAG_NAMES,
+  textAfterRawCloser,
   toParseOptions,
 } from './parse.ts'
 import { type MarkdownToJSX, RuleType } from './types.ts'
@@ -20,6 +21,7 @@ import {
   getOverrideProps,
   getTag,
   isAlnumCode,
+  isRenamedTag,
   isVoidElement,
   opensSvgAsPage,
   rawOpenTagAttrs,
@@ -1126,46 +1128,84 @@ function screenMarkupBody(
   return copied ? out + raw.slice(copied) : raw
 }
 
-function isUnendedOpener(
-  raw: string,
-  at: number,
-  lastCloser: Partial<Record<string, number>>
-): boolean {
-  var openerEnd = rawModeOpenerEnd(raw, at)
-  if (openerEnd === -1) {
-    return false
-  }
-  var opener = raw.slice(at + 1, openerEnd).toLowerCase()
-  var closer =
-    RAW_MODE_MARKUP_CLOSER[opener] ||
-    (opener.charCodeAt(0) === $.CHAR_EXCLAMATION ? '>' : `</${opener}>`)
-  var closerAt = lastCloser[closer]
-  if (closerAt === undefined) {
-    closerAt = lastCloser[closer] = lastIndexOfCi(raw, closer, raw.length)
-  }
-  return closerAt < openerEnd
-}
-
 function screenUnendedOpeners(raw: string): string {
-  var lineStart = raw.indexOf('\n') + 1
-  if (lineStart === 0) {
-    return raw
-  }
   var length = raw.length
-  var lastCloser: Partial<Record<string, number>> = {}
+  var nextCloser: Partial<Record<string, number>> = {}
+  var restartsAt: Uint8Array | undefined
+  var lastRestartAt = -1
+  var isFirstLine = true
+  var isBlockStart = true
+  var isRestart = false
   var out = ''
   var copied = 0
-  while (lineStart < length) {
-    var at = lineStart
+  for (var at = 0; at < length; at++) {
+    if (!isBlockStart && at > lastRestartAt) {
+      at = raw.indexOf('\n', at)
+      if (at === -1) {
+        break
+      }
+    }
     var code = raw.charCodeAt(at)
-    while (code === $.CHAR_SPACE || code === $.CHAR_TAB) {
-      code = raw.charCodeAt(++at)
+    if (restartsAt !== undefined && restartsAt[at] === 1) {
+      isBlockStart = isRestart = true
     }
-    if (code === $.CHAR_LT && isUnendedOpener(raw, at, lastCloser)) {
-      out += `${raw.slice(copied, at)}&lt;`
-      copied = at + 1
+    if (code === $.CHAR_NEWLINE) {
+      isFirstLine = isRestart = false
+      isBlockStart = true
+      continue
     }
-    lineStart = indexOrEnd(raw, '\n', at) + 1
+    if (!isBlockStart || code === $.CHAR_SPACE || code === $.CHAR_TAB) {
+      continue
+    }
+    isBlockStart = false
+    var openerEnd =
+      code === $.CHAR_LT && at >= copied ? rawModeOpenerEnd(raw, at) : -1
+    if (openerEnd === -1) {
+      continue
+    }
+    var opener = raw.slice(at + 1, openerEnd).toLowerCase()
+    var isComment = opener === '!--'
+    var isMarkupOpener = opener.charCodeAt(0) === $.CHAR_EXCLAMATION
+    var readsAsComment = opener === '?' || isMarkupOpener
+    var endsAtTerminator = readsAsComment && !isComment
+    var closer =
+      RAW_MODE_MARKUP_CLOSER[opener] || (isMarkupOpener ? '>' : `</${opener}>`)
+    var closerFrom = isComment ? at + 2 : openerEnd
+    var closerAt = nextCloser[closer]
+    if (closerAt === undefined || (closerAt !== -1 && closerAt < closerFrom)) {
+      closerAt = nextCloser[closer] = indexOfCi(raw, closer, closerFrom, length)
+    }
+    if (closerAt === -1) {
+      if (!isFirstLine || isRestart) {
+        out += `${raw.slice(copied, at)}&lt;`
+        copied = at + 1
+        if (readsAsComment) {
+          var hiddenEnd =
+            isComment || closer === '>' ? -1 : raw.indexOf('>', openerEnd)
+          hiddenEnd = hiddenEnd === -1 ? length : hiddenEnd
+          for (
+            var lessThan = raw.indexOf('<', openerEnd);
+            lessThan !== -1 && lessThan < hiddenEnd;
+            lessThan = raw.indexOf('<', lessThan + 1)
+          ) {
+            var next = raw.charCodeAt(lessThan + 1)
+            if (
+              isASCIILetter(next) ||
+              next === $.CHAR_SLASH ||
+              next === $.CHAR_EXCLAMATION ||
+              next === $.CHAR_QUESTION
+            ) {
+              out += `${raw.slice(copied, lessThan)}&lt;`
+              copied = lessThan + 1
+            }
+          }
+        }
+      }
+    } else if (endsAtTerminator) {
+      restartsAt = restartsAt || new Uint8Array(length)
+      lastRestartAt = Math.max(lastRestartAt, closerAt + closer.length)
+      restartsAt[closerAt + closer.length] = 1
+    }
   }
   return copied ? out + raw.slice(copied) : raw
 }
@@ -1484,6 +1524,16 @@ function compileHtmlBlock(
   const isVoid = isVoidElement(tag)
 
   if (node._verbatim && (node._rawBody || node._rawClose)) {
+    if (
+      isRenamedTag(defaultTag, tag) &&
+      node._rawClose &&
+      (isType1Block(tag.toLowerCase()) ||
+        isType1Block(defaultTag.toLowerCase()))
+    ) {
+      return screenRawLinks(
+        `<${tag}${attrs}>${node._rawBody || ''}${isVoid ? '' : `</${tag}>`}${textAfterRawCloser(node._rawClose)}`
+      )
+    }
     return screenRawLinks(
       `<${tag}${attrs}>${node._rawBody || ''}${node._rawClose || ''}`
     )

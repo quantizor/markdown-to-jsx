@@ -78,7 +78,7 @@
 /** v9 */ compiler('&le; symbol')
 ```
 
-- **`tagfilter` डिफ़ॉल्ट रूप से सक्षम**: खतरनाक HTML टैग (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`) React, HTML, Solid, Vue, और React Native आउटपुट में डिफ़ॉल्ट रूप से एस्केप किए जाते हैं। GFM के अनुरूप, केवल प्रत्येक टैग का अग्रणी `<` निष्क्रिय होता है; बॉडी और बंद टैग निष्क्रिय पाठ के रूप में दिखते रहते हैं, और फ़िल्टर किए गए पैरेंट के अंदर अनुमत नेस्टेड टैग सामान्य रूप से रेंडर होते रहते हैं।
+- **`tagfilter` डिफ़ॉल्ट रूप से सक्षम**: खतरनाक HTML टैग (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`, `base`, `body`, `html`, `link`, `meta`) React, HTML, Solid, Vue, और React Native आउटपुट में डिफ़ॉल्ट रूप से एस्केप किए जाते हैं। अंतिम पाँच टैग GFM की सूची से आगे जाते हैं, क्योंकि इनमें से हर एक दस्तावेज़ में कहीं से भी पूरे पेज को बदल देता है: `base` हर सापेक्ष लिंक और इमेज को किसी दूसरी साइट पर भेज देता है, भटका हुआ `body` या `html` टैग होस्ट पेज की स्टाइल बदल सकता है या उसे छिपा सकता है, `meta` रीफ़्रेश पेज को कहीं और ले जाता है, और `link` स्टाइलशीट किसी और की CSS लोड करती है। GFM के अनुरूप, केवल प्रत्येक टैग का अग्रणी `<` निष्क्रिय होता है; टैग की कोई भी सामग्री और बंद टैग निष्क्रिय पाठ के रूप में दिखते रहते हैं, और फ़िल्टर किए गए पैरेंट के अंदर अनुमत नेस्टेड टैग सामान्य रूप से रेंडर होते रहते हैं।
 
 ```typescript
 /** v8 */ टैग JSX एलिमेंट्स के रूप में रेंडर किए गए
@@ -521,7 +521,7 @@ const normalizedMarkdown2 = astToMarkdown(ast)
 | `sanitizer`                     | `function`                    | built-in | कस्टम URL सैनिटाइज़र फ़ंक्शन। विवरण के लिए [sanitizer](#optionssanitizer) देखें।                                                                       |
 | `slugify`                       | `function`                    | built-in | हेडिंग IDs के लिए कस्टम slug जनरेशन। विवरण के लिए [slugify](#optionsslugify) देखें।                                                                    |
 | `optimizeForStreaming`          | `boolean`                     | `false`  | स्ट्रीमिंग के लिए अपूर्ण markdown सिंटैक्स की रेंडरिंग को दबाएं। विवरण के लिए [स्ट्रीमिंग Markdown](#स्ट्रीमिंग-markdown) देखें।                          |
-| `tagfilter`                     | `boolean`                     | `true`   | XSS को रोकने के लिए खतरनाक HTML टैग (`script`, `iframe`, `style`, आदि) को एस्केप करें।                                                                 |
+| `tagfilter`                     | `boolean`                     | `true`   | खतरनाक HTML टैग (`script`, `iframe`, `style`, आदि) को एस्केप करें, ताकि कच्चा HTML स्क्रिप्ट न चला सके या पेज पर कब्ज़ा न कर सके।                      |
 | `wrapper`                       | `string \| component \| null` | `'div'`  | एकाधिक children के लिए रैपर एलिमेंट (markdown को छोड़कर हर आउटपुट)। विवरण के लिए [wrapper](#optionswrapper) देखें।                                      |
 | `wrapperProps`                  | `object`                      | -        | रैपर एलिमेंट के लिए props (markdown को छोड़कर हर आउटपुट)। विवरण के लिए [wrapperProps](#optionswrapperprops) देखें।                                      |
 

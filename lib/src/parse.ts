@@ -2828,37 +2828,17 @@ export function matchesFolded(
   return true
 }
 
-export function lastIndexOfCi(
-  str: string,
-  search: string,
-  from: number
-): number {
-  var first = search.charAt(0)
-  var last = Math.min(from, str.length - search.length)
-  var at = last < 0 ? -1 : str.lastIndexOf(first, last)
-  while (at !== -1 && !matchesFolded(str, at, search)) {
-    at = at === 0 ? -1 : str.lastIndexOf(first, at - 1)
-  }
-  return at
-}
-
 var _closeTagStart = -1
 
 function isCloserTail(code: number): boolean {
-  return code === $.CHAR_GT || isCF(code, F.WSNL)
+  return isCF(code, F.ASCII_WS | F.SLASH_GT)
 }
 
 function lastCloserByName(s: string): Record<string, number | undefined> {
   var table: Record<string, number | undefined> = Object.create(null)
   for (var at = s.indexOf('</'); at !== -1; ) {
-    var nameEnd = at + 2
-    var code = s.charCodeAt(nameEnd)
-    while (nameEnd < s.length && code !== $.CHAR_SLASH && !isCloserTail(code)) {
-      code = s.charCodeAt(++nameEnd)
-    }
-    if (nameEnd === s.length || code !== $.CHAR_SLASH) {
-      table[s.slice(at + 2, nameEnd).toLowerCase()] = at
-    }
+    var nameEnd = scanUntil(s, at + 2, s.length, F.ASCII_WS | F.SLASH_GT)
+    table[s.slice(at + 2, nameEnd).toLowerCase()] = at
     at = s.indexOf('</', nameEnd - 1)
   }
   return table
@@ -3107,6 +3087,7 @@ const enum H {
   EMIT_CLOSE = 16,
   VERBATIM = 32,
   CLOSING = 64,
+  OPEN = 128,
 }
 
 function makeHtmlNode(
@@ -3119,11 +3100,15 @@ function makeHtmlNode(
   rawBody?: string,
   rawClose?: string,
   rawOuter?: string,
-  reparseSource?: string
+  reparseSource?: string,
+  rawOpen?: string
 ): MarkdownToJSX.HTMLNode {
   var node: MarkdownToJSX.HTMLNode = { type: RuleType.htmlBlock, tag, attrs }
   if (mask & H.ATTRS) {
     node._rawAttrs = rawAttrs
+  }
+  if (mask & H.OPEN) {
+    node._rawOpen = rawOpen
   }
   node.children = children
   var closeFirst = (mask & H.CLOSING) !== 0
@@ -3545,12 +3530,15 @@ function scanHtmlBlock(
 
     if (tagResult) {
       var cStart = tagResult._end - start
-      var cIdx = indexOfCi(
-        rawText,
-        `</${tagName1.toLowerCase()}`,
-        0,
-        rawText.length
-      )
+      var closerOpen = `</${tagName1.toLowerCase()}`
+      var cIdx = indexOfCi(rawText, closerOpen, cStart, rawText.length)
+      while (
+        cIdx !== -1 &&
+        cIdx + closerOpen.length < rawText.length &&
+        !isCloserTail(rawText.charCodeAt(cIdx + closerOpen.length))
+      ) {
+        cIdx = indexOfCi(rawText, closerOpen, cIdx + 1, rawText.length)
+      }
       var bStart =
         rawText.charCodeAt(cStart) === $.CHAR_NEWLINE ? cStart + 1 : cStart
       if (cIdx === -1) {
@@ -3672,7 +3660,21 @@ function scanHtmlBlock(
     return ret(
       tagResult._end +
         (s.charCodeAt(tagResult._end) === $.CHAR_NEWLINE ? 1 : 0),
-      makeHtmlNode(H.ATTRS, tagName, attrs, rawAttrs, [], '')
+      makeHtmlNode(
+        H.ATTRS | H.OPEN,
+        tagName,
+        attrs,
+        rawAttrs,
+        [],
+        '',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        tagResult._sanitized
+          ? reconstructOpenTag(tagResult)
+          : s.slice(start, tagResult._end)
+      )
     )
   }
 
@@ -6102,7 +6104,7 @@ function parseBlocks(
       ) {
         node = scanList(s, p, state, opts)
       } else if (c === $.CHAR_LT) {
-        if (state.inList) {
+        if (state.inList || state.inBlockQuote) {
           if (lastLazyMarker === -2) {
             lastLazyMarker = s.lastIndexOf(LAZY_MARKER)
           }
@@ -6235,6 +6237,44 @@ export function parseCodeFenced(
         type: RuleType.codeBlock,
       }
     : null
+}
+
+export function textAfterRawCloser(rawClose: string): string {
+  var len = rawClose.length
+  var i = scanUntil(rawClose, 2, len, F.ASCII_WS | F.SLASH_GT)
+  while (i < len) {
+    var c = rawClose.charCodeAt(i)
+    if (c === $.CHAR_GT) {
+      return rawClose.slice(i + 1)
+    }
+    if (c === $.CHAR_SLASH || isCF(c, F.ASCII_WS)) {
+      i++
+      continue
+    }
+    i = scanUntil(rawClose, i + 1, len, F.ASCII_WS | F.SLASH_GT | F.EQ_GT)
+    i = skipMask(rawClose, i, len, F.ASCII_WS)
+    if (rawClose.charCodeAt(i) !== $.CHAR_EQ) {
+      continue
+    }
+    i = skipMask(rawClose, i + 1, len, F.ASCII_WS)
+    c = rawClose.charCodeAt(i)
+    if (c === $.CHAR_DOUBLE_QUOTE || c === $.CHAR_SINGLE_QUOTE) {
+      i = findChar(rawClose, i + 1, len, c)
+      if (i === -1) {
+        return ''
+      }
+      i++
+    } else {
+      while (
+        i < len &&
+        rawClose.charCodeAt(i) !== $.CHAR_GT &&
+        !isCF(rawClose.charCodeAt(i), F.ASCII_WS)
+      ) {
+        i++
+      }
+    }
+  }
+  return ''
 }
 
 export function parseHTMLTag(
