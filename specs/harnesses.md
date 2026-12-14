@@ -96,7 +96,7 @@ Reload, resolution, and the jest smoke test:
 
 Purpose: compare markdown-to-jsx with other libraries and with its own baseline (benchmarks/index.ts), the one cross-library benchmark surface.
 
-Inputs: an 18-byte inline string, lib/src/markdown-spec.md, lib/src/gfm-spec.md. The published version is the `markdown-to-jsx-latest` npm alias in benchmarks/package.json.
+Inputs: an 18-byte inline string, lib/src/markdown-spec.md, lib/src/gfm-spec.md. The published version is the `markdown-to-jsx-latest` dependency in benchmarks/package.json, pinned as a registry tarball URL, because Bun links an `npm:markdown-to-jsx@<version>` alias to the workspace lib/ when lib/package.json holds that version. When `markdown-to-jsx-latest` resolves to lib/, benchmarks/index.ts throws at load, before any timing. After each release, the tarball URL is bumped by hand to the new version: nothing updates it automatically, and the load-time guard catches only a link to lib/, not a stale release.
 
 When a benchmark command runs, it times parsing in this checkout and in the published version, plus:
 

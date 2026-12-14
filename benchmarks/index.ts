@@ -23,11 +23,21 @@ import remarkGfm from 'remark-gfm'
 import remarkRehype from 'remark-rehype'
 import SimpleMarkdown from 'simple-markdown'
 
-const { version: latestVersion }: { version: string } = JSON.parse(
-  fs.readFileSync(
-    require.resolve('markdown-to-jsx-latest/package.json'),
-    'utf8'
+const latestPackagePath = fs.realpathSync(
+  require.resolve('markdown-to-jsx-latest/package.json')
+)
+
+if (
+  latestPackagePath ===
+  fs.realpathSync(path.join(import.meta.dirname, '..', 'lib/package.json'))
+) {
+  throw new Error(
+    'benchmarks: markdown-to-jsx-latest resolves to this checkout\'s lib/, so the "latest" rows would measure the working copy. Pin it to the published tarball URL in benchmarks/package.json and run bun install.'
   )
+}
+
+const { version: latestVersion }: { version: string } = JSON.parse(
+  fs.readFileSync(latestPackagePath, 'utf8')
 )
 
 const mdIt = new MarkdownIt()
