@@ -2399,6 +2399,256 @@ comment -->`)
       render(compiler('<script>\nx\n</script>', { tagfilter: false }))
       expect(root.innerHTML).toBe('<script>x</script>')
     })
+
+    it.each([
+      [
+        'base',
+        '<base href="https://evil.example/">',
+        '<span>&lt;base href=&quot;https://evil.example/&quot;&gt;</span>',
+      ],
+      [
+        'meta',
+        '<meta http-equiv="refresh" content="0;url=https://evil.example">',
+        '<span>&lt;meta http-equiv=&quot;refresh&quot; content=&quot;0;url=https://evil.example&quot;&gt;</span>',
+      ],
+      [
+        'link',
+        '<link rel="stylesheet" href="https://evil.example/x.css">',
+        '<span>&lt;link rel=&quot;stylesheet&quot; href=&quot;https://evil.example/x.css&quot;&gt;</span>',
+      ],
+      [
+        'body',
+        '<body style="display:none">',
+        '<span>&lt;body style=&quot;display:none&quot;&gt;</span>',
+      ],
+      [
+        'html',
+        '<html dir="rtl">',
+        '<span>&lt;html dir=&quot;rtl&quot;&gt;</span>',
+      ],
+      [
+        'self-closed meta',
+        '<meta charset="utf-8" />',
+        '<span>&lt;meta charset=&quot;utf-8&quot; /&gt;</span>',
+      ],
+      ['self-closed title', '<title />', '<span>&lt;title /&gt;</span>'],
+    ])('tagfilter escapes %s, which changes the whole page (relative URL base, redirect, stylesheet, body or root attributes), as block and inline text without a synthesized closer and with the author slash kept', (_tag, source, block) => {
+      render(compiler(source, { forceBlock: true }))
+      expect(root.innerHTML).toBe(block)
+      render(compiler(`a ${source} b`))
+      expect(root.innerHTML).toBe(`<span>a ${block} b</span>`)
+    })
+
+    it('tagfilter keeps a closer the author wrote for a void tag, and adds none when the author wrote none', () => {
+      render(compiler('<base href=x></base>'))
+      expect(root.innerHTML).toBe(
+        '<span><span>&lt;base href=x&gt;</span><span>&lt;/base&gt;</span></span>'
+      )
+      render(compiler('<base href=x>', { forceBlock: true }))
+      expect(root.innerHTML).toBe('<span>&lt;base href=x&gt;</span>')
+      render(
+        astToJSX([
+          {
+            type: RuleType.htmlBlock,
+            tag: 'base',
+            attrs: { href: 'x' },
+            children: [],
+          },
+        ])
+      )
+      expect(root.innerHTML).toBe(
+        '<span>&lt;base href=&quot;x&quot;&gt;</span>'
+      )
+    })
+
+    describe('tagfilter honors an override that renames the tag', () => {
+      const Link = (props: Record<string, unknown>) => (
+        <a data-component="Link" {...props} />
+      )
+
+      it('renders a registered component named like a filtered tag, block and inline', () => {
+        render(
+          compiler('<Link href="/docs" />', {
+            forceBlock: true,
+            overrides: { Link },
+          })
+        )
+        expect(root.innerHTML).toBe(
+          '<a data-component="Link" href="/docs"></a>'
+        )
+        render(compiler('a <Link href="/docs" /> b', { overrides: { Link } }))
+        expect(root.innerHTML).toBe(
+          '<span>a <a data-component="Link" href="/docs"></a> b</span>'
+        )
+      })
+
+      it('keeps an unregistered tag named like a filtered tag as inert text, since a browser reads it as the filtered tag', () => {
+        render(compiler('<Link href="/docs" />', { forceBlock: true }))
+        expect(root.innerHTML).toBe(
+          '<span>&lt;Link href=&quot;/docs&quot; /&gt;</span>'
+        )
+        render(compiler('a <Link href="/docs" /> b'))
+        expect(root.innerHTML).toBe(
+          '<span>a <span>&lt;Link href=&quot;/docs&quot; /&gt;</span> b</span>'
+        )
+      })
+
+      it('renders a filtered tag whose override resolves to another string tag as that tag', () => {
+        render(
+          compiler('<base href="/x" />', {
+            forceBlock: true,
+            overrides: { base: { component: 'span' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<span href="/x"></span>')
+        render(
+          compiler('hi <base href="/x"> there', {
+            overrides: { base: { component: 'span' } },
+          })
+        )
+        expect(root.innerHTML).toBe(
+          '<span>hi <span href="/x"></span> there</span>'
+        )
+      })
+
+      it('renders a tag whose override resolves to a filtered string tag as that tag, block and inline', () => {
+        render(
+          compiler('<Foo href="/x"></Foo>', {
+            forceBlock: true,
+            overrides: { Foo: { component: 'base' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<base href="/x"/>')
+        render(
+          compiler('hi <Foo>t</Foo> there', {
+            overrides: { Foo: { component: 'base' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<span>hi <base/> there</span>')
+        render(
+          compiler('hi <Foo href="/x"> there', {
+            overrides: { Foo: { component: 'base' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<span>hi <base href="/x"/> there</span>')
+      })
+
+      it('renders an Embed tag whose override resolves to iframe as that iframe, block and inline', () => {
+        const overrides = { Embed: { component: 'iframe' } } as const
+        render(
+          compiler('<Embed src="https://x.example/v" />', {
+            forceBlock: true,
+            overrides,
+          })
+        )
+        expect(root.innerHTML).toBe(
+          '<iframe src="https://x.example/v"></iframe>'
+        )
+        render(
+          compiler('a <Embed src="https://x.example/v" /> b', { overrides })
+        )
+        expect(root.innerHTML).toBe(
+          '<span>a <iframe src="https://x.example/v"></iframe> b</span>'
+        )
+      })
+
+      it('keeps a filtered tag inert when its override only adds props', () => {
+        const overrides = { iframe: { props: { title: 'x' } } }
+        render(
+          compiler('<iframe src="https://x.example/v"></iframe>', {
+            forceBlock: true,
+            overrides,
+          })
+        )
+        expect(root.innerHTML).toBe(
+          '<span>&lt;iframe src=&quot;https://x.example/v&quot;&gt;&lt;/iframe&gt;</span>'
+        )
+        render(
+          compiler('a <iframe src="https://x.example/v" /> b', { overrides })
+        )
+        expect(root.innerHTML).toBe(
+          '<span>a <span>&lt;iframe src=&quot;https://x.example/v&quot; /&gt;</span> b</span>'
+        )
+      })
+
+      it.each([
+        [
+          '<SCRIPT>alert(1)</SCRIPT>',
+          { script: { component: 'script', props: { nonce: 'n' } } },
+          '<span>&lt;SCRIPT&gt;alert(1)&lt;/SCRIPT&gt;</span>',
+        ],
+        [
+          '<Iframe src="https://x.example/v"></Iframe>',
+          { iframe: { component: 'iframe' } },
+          '<span>&lt;Iframe src=&quot;https://x.example/v&quot;&gt;&lt;/Iframe&gt;</span>',
+        ],
+        [
+          '<Base href="/x" />',
+          { base: { component: 'base' } },
+          '<span>&lt;Base href=&quot;/x&quot; /&gt;</span>',
+        ],
+        [
+          'a <Base href="/x" /> b',
+          { base: { component: 'base' } },
+          '<p>a <span>&lt;Base href=&quot;/x&quot; /&gt;</span> b</p>',
+        ],
+        [
+          '<META http-equiv=refresh content="0;url=x">',
+          { meta: { component: 'meta', props: { a: 1 } } },
+          '<span>&lt;META http-equiv=refresh content=&quot;0;url=x&quot;&gt;</span>',
+        ],
+      ] as const)('keeps %j inert when its override names the same tag in another case: %j', (input, overrides, expected) => {
+        render(compiler(input, { forceBlock: true, overrides }))
+        expect(root.innerHTML).toBe(expected)
+      })
+
+      it.each([
+        ['<pre>x</preamble> y</pre>', '<pre>x&lt;/preamble&gt; y</pre>'],
+        ['<pre>x</pre/> y', '<pre>x</pre>'],
+        [
+          '<textarea title="</textarea/"><script>alert(1)</script></textarea>',
+          '<span>&lt;textarea title=&quot;&lt;/textarea/&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;/textarea&gt;</span>',
+        ],
+      ] as const)('ends a type 1 block only at a closer whose whole tag name matches: %j as %j', (input, expected) => {
+        render(compiler(input, { forceBlock: true }))
+        expect(root.innerHTML).toBe(expected)
+      })
+
+      it('renders a registered component named like a verbatim-body tag, block and inline', () => {
+        const Textarea = (props: { children?: React.ReactNode }) => (
+          <em data-component="Textarea">{props.children}</em>
+        )
+        render(
+          compiler('<Textarea>hi</Textarea>', {
+            forceBlock: true,
+            overrides: { Textarea },
+          })
+        )
+        expect(root.innerHTML).toBe('<em data-component="Textarea">hi</em>')
+        render(
+          compiler('a <Textarea>hi</Textarea> b', { overrides: { Textarea } })
+        )
+        expect(root.innerHTML).toBe(
+          '<span>a <em data-component="Textarea">hi</em> b</span>'
+        )
+      })
+
+      it('renders a verbatim-body tag whose override resolves to another string tag as that tag with its body', () => {
+        render(
+          compiler('<textarea>hi</textarea>', {
+            forceBlock: true,
+            overrides: { textarea: { component: 'div' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<div>hi</div>')
+        render(
+          compiler('a <textarea>hi</textarea> b', {
+            overrides: { textarea: { component: 'div' } },
+          })
+        )
+        expect(root.innerHTML).toBe('<span>a <div>hi</div> b</span>')
+      })
+    })
   })
 
   it('handles nested tags of the same type with attributes', () => {
@@ -3815,6 +4065,8 @@ describe('tagfilter option', () => {
         'noframes',
         'script',
         'plaintext',
+        'body',
+        'html',
       ]
 
       filteredTags.forEach(tag => {
@@ -3823,6 +4075,15 @@ describe('tagfilter option', () => {
           `<span>&lt;${tag}&gt;content&lt;/${tag}&gt;</span>`
         )
       })
+    })
+
+    it('should escape the filtered void tags with their text after them when tagfilter is enabled', () => {
+      for (const tag of ['base', 'link', 'meta']) {
+        render(compiler(`<${tag}>content</${tag}>`, { tagfilter: true }))
+        expect(root.innerHTML).toBe(
+          `<span><span>&lt;${tag}&gt;</span>content<span>&lt;/${tag}&gt;</span></span>`
+        )
+      }
     })
 
     it('should not escape non-filtered tags when tagfilter is enabled', () => {
@@ -4574,12 +4835,20 @@ describe('destination entity decode before sanitize', () => {
     ['0;url=data:text/html,x'],
     ['0;javascript:alert(1)'],
   ])('strips a meta refresh content whose URL is dangerous, written as httpEquiv because React warns on the hyphenated spelling: %s', content => {
-    render(compiler(`<meta httpEquiv="refresh" content="${content}">`))
+    render(
+      compiler(`<meta httpEquiv="refresh" content="${content}">`, {
+        tagfilter: false,
+      })
+    )
     expect(root.innerHTML).toBe('<meta http-equiv="refresh"/>')
   })
 
   it('keeps a meta refresh content whose URL is safe', () => {
-    render(compiler('<meta httpEquiv="refresh" content="0;url=https://x.y">'))
+    render(
+      compiler('<meta httpEquiv="refresh" content="0;url=https://x.y">', {
+        tagfilter: false,
+      })
+    )
     expect(root.innerHTML).toBe(
       '<meta http-equiv="refresh" content="0;url=https://x.y"/>'
     )
@@ -5656,6 +5925,10 @@ describe('markup a browser reads differently from the parser', () => {
       '<![CDATA[\n<![CDATA[]]]>\n\n```\n<img src=x onerror=alert(1)>\n```',
       '<pre><code class="">&lt;img src=x onerror=alert(1)&gt;</code></pre>',
     ],
+    [
+      '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<link rel="preload" as="image" href="x"/><p>foo ?&gt;- <span>&lt;script&gt;f&lt;/script&gt;</span><img src="x"/> onclick=alert(1)</p>',
+    ],
   ])('renders %j as %j with no handler prop', (input, expected) => {
     spyOn(console, 'error').mockImplementation(() => {})
     const result = compiler(input)
@@ -5706,6 +5979,14 @@ describe('markup a browser reads differently from the parser', () => {
       '<div><a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)></div>',
       'pre',
       'div',
+    ],
+    ['<pre>x</pre>', '<script>x</script>', 'pre', 'script'],
+    ['<pre>x</pre>', '<div>x</div>', 'pre', 'div'],
+    [
+      '<!DOCTYPE html><?x > ﻿\n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<link rel="preload" as="image" href="x"/><p>&lt;a title=&quot;?&gt;- <script></script><img src="x"/> onclick=alert(1)</p>',
+      'b',
+      'script',
     ],
   ] as const)('renders %j as %j when %j is renamed to %j', (input, expected, tag, component) => {
     spyOn(console, 'error').mockImplementation(() => {})

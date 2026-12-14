@@ -78,7 +78,7 @@ When `stripVerbatim` walks re-parsed nodes, an HTML block node:
 
 ### Tagfilter display
 
-Purpose: emit a GFM-tagfiltered tag as inert text (the filter rule: standards/security.md, the paragraph beginning "Dangerous tag names" under "What a browser reads").
+Purpose: emit a tagfiltered tag as inert text (the filtered tags and the filter rule: standards/security.md, the paragraph beginning "Dangerous tag names" under "What a browser reads").
 
 - `tagfilterEnabled`: `tagfilter` undefined means on.
 - `FilteredTagEmit` is `literal` (the whole inert text) or `sandwich` (an inert opener and closer around normally rendered children, so allowed nested tags stay live).
@@ -86,15 +86,46 @@ Purpose: emit a GFM-tagfiltered tag as inert text (the filter rule: standards/se
 - `assembleFilteredTagChildren` merges adjacent strings, so React server rendering inserts no text-boundary comments.
 - `verbatimText` is what a browser shows of a type 1 body set as text: `pre` and `textarea` decode character references; `script` and `style` hold raw text.
 
+A tag is renamed when the compiler's own `overrides` lookup resolves the written tag name to a different target: a component, or a string other than the written name, compared ignoring letter case (`isRenamedTag`). A props-only entry, an entry naming the written tag itself in any letter case (`<SCRIPT>` with `{ script: { component: 'script' } }` stays escaped), and a bare string value in a JSX compiler (which the JSX compilers ignore) leave the tag unrenamed. Why a rename is exempt from the filter: standards/security.md, the paragraph beginning "As in the GFM extension".
+
+When the tagfilter is on, every compiler except markdown checks a raw HTML tag's written name, and the tag:
+
+- has a written name outside the filtered list: renders normally, renamed or not
+- has a filtered written name and is unrenamed: shows as inert text (`<iframe>` with `{ iframe: { props: { title: 'x' } } }` is escaped; so is an unregistered `<Link>`)
+- has a filtered written name and is renamed: renders as mapped (`{ base: { component: 'span' } }` renders a `span`; a registered `Link`, `Title`, or `Meta` component renders the component)
+- unless the tag is raw text inside an HTML block in the html output: keeps its written name and goes through the byte filter (`<div>\n<link rel=x>\n</div>` with `{ link: { component: 'span' } }` writes `<div>&lt;link rel=x>…`)
+
+An override naming a filtered tag as its target renders that tag live in every compiler except markdown: `<Player src="x" />` with `{ Player: { component: 'iframe' } }` renders an `iframe`, in html only in the shapes html renames (BACKLOG.md, the entry beginning "A tag renamed through `overrides`"): a block `<Player src="x" />` writes `<iframe src="x" ></iframe>` and an inline `x <Player src="x">hi</Player> y` writes `<iframe src="x">hi</iframe>`, while an inline `<Player />` and a block `<Player>hi</Player>` keep the written name.
+
+In the html output, a closer the parser keeps as its own node (the `</link>` after a void opener) keeps its written name whatever `overrides` resolve it to (which tag shapes html renames: BACKLOG.md, the entry beginning "A tag renamed through `overrides`").
+
 When `getFilteredTagEmit` receives a filtered node, it returns:
 
 - an orphan closer: literal `_rawClose` (or `</tag>`) plus any trailing `_rawBody`
 - a self-closing tag: literal `_rawOpen`, else a rebuilt `<tag … />`
+- an HTML block with `_rawOpen` (a void or self-closed block): literal `_rawOpen`
 - a verbatim node with `_rawOuter`: a sandwich when it has children, else literal `_rawOuter`
 - a verbatim node without children: literal opener, body, and `_rawClose`; a parsed opener with no closer in the source gets none, since an added `>` would close a tag left open in the body
 - children that are all text: one literal, screened by `screenText` for a string output
 - any other children: a sandwich
 - no children: opener, body, and closer, with no closer added when the body already holds a same-name closing tag
+- unless the written tag is void (`isVoidElement(node.tag)`: `base`, `link`, `meta`, or any other void tag): the same return with no added closer, keeping a closer written in the source
+
+### Renamed type 1 closer (html, markdown)
+
+Purpose: close a type 1 block (CommonMark HTML block type 1: `pre`, `script`, `style`, `textarea`) under the name `overrides` give it, so a renamed type 1 source never keeps its written closer or stays open over later content. A non-type-1 source renamed to a type 1 target can stay open (BACKLOG.md, the entry beginning "A tag renamed through `overrides`").
+
+When a verbatim block is renamed (`isRenamedTag`, so letter case alone is no rename: "Tagfilter display"), it has a `_rawClose`, and either name is a type 1 tag, the html and markdown outputs write:
+
+- `<tag attrs>`, the raw body, `</tag>` under the resolved name, then the text after the written closer (`textAfterRawCloser`): `<pre>x</pre>` with `{ pre: 'script' }` writes `<script>x</script>`, `<pre>x</PRE> trailing` with `{ pre: 'div' }` writes `<div>x</div> trailing`, and `<script>x</script>` with `{ script: 'div' }` writes `<div>x</div>`
+- in html with the tagfilter on: the same, with the byte filter run over the body and the trailing text, never over the `</tag>` it writes
+- unless the resolved tag is void: the same with no `</tag>` (`<pre>x</pre>` with `{ pre: 'br' }` writes `<br>x`)
+
+A self-named block in another letter case keeps its written closer (`<SCRIPT>x</SCRIPT>` with `{ script: { component: 'script', props: { nonce: 'n' } } }` writes `<script nonce="n">x</SCRIPT>` in markdown).
+
+`textAfterRawCloser` (lib/src/parse.ts) reads the written closer in one linear pass, as a browser tokenizes an end tag: the name and each attribute name run to whitespace, `/`, or `>` (an attribute name also to `=`, and always takes its first character); a quote opens a value only after `=` and runs to the matching quote; an unquoted value runs to whitespace or `>`. It returns the text after the first `>` outside a quoted value, so any attribute text keeps what follows (`</pre 1>`, `</pre @a>`, `</script a="b"c>`, `</pre a"b>`): `<pre>x</pre 1>\n\n# Heading` with `{ pre: 'div' }` writes `<div>x</div>\n\n# Heading`. An unmatched quote or the end of the closer with no such `>` returns no trailing text: with `{ pre: 'div' }`, `<pre>x</pre a="><b>live</b>">` and `<pre>x</pre` both write `<div>x</div>`.
+
+A renamed block whose closer stays in its raw body keeps the written closer, a type 1 target included (`<div>x</div> tail` with `{ div: 'script' }`: BACKLOG.md, the entry beginning "A tag renamed through `overrides`").
 
 ### JSX render loop
 
@@ -123,9 +154,10 @@ HTML nodes:
 
 - `_withoutChildren`: a `children` attribute on a raw HTML node is content, never an attribute.
 - `_selfClosingWithChildren`: a self-closing tag with a string `children` attribute renders as an element with that text (escaped); a void tag writes only its open tag; with `_rawOpen` and no text, the raw open tag is written (through the tagfilter when on); with `_rawOpen` and content, the attribute text comes from the screened raw source (`rawOpenTagAttrs`), prefixed with one space unless it starts with whitespace, with override props appended.
+- A self-closing tag with `_rawOpen` and no `children` attribute writes `_rawOpen` (through the tagfilter when on), unless `isRenamedFilteredTag` holds (the tagfilter is on and `overrides` rename a filtered written tag, by a string or `{ component }` value, to a name that differs ignoring letter case, as "Tagfilter display" defines a rename): the tag is then rebuilt from the parsed attributes as `<tag … />`, or `<tag …></tag>` when the target is not void, in any position (`{ base: 'span' }` and `{ base: { component: 'span' } }` both write `<span href="x"></span>` for `<base href="x"/>`), since the byte filter would otherwise escape the written name.
 - An empty raw span (an empty pair, or a tag left open) takes a `children` attribute as content and closes, matching the markdown output.
 - `_rawOuter`: the source is written verbatim (through the tagfilter when on), with no wrapper.
-- A type 1 block (CommonMark HTML block type 1: `pre`, `script`, `style`, `textarea`) gets `_rawClose` or `_rawOuter` from the parser; a hand-built node without either gets the tag's own closer.
+- A type 1 block gets `_rawClose` or `_rawOuter` from the parser; a hand-built node without either gets the tag's own closer. A renamed type 1 block: "Renamed type 1 closer (html, markdown)".
 - `_emitOwnClose`: the body is sliced at the element's own closing tag and the compiler writes its own `</tag>`.
 - A structurally closed element always writes `</tag>`, even when empty; only a `_verbatim` node (raw pass-through, such as an unclosed `<div>`) whose rendered children are whitespace-only omits it.
 - With the tagfilter on (where it reads: standards/security.md, the paragraph beginning "Dangerous tag names" under "What a browser reads"), `screenFilteredBody` screens a filtered tag's text body as markup (`stripDangerousHtml(text, true)`) without a second dev warning.
@@ -219,10 +251,13 @@ When `compileTextFormatted` writes a node, it writes:
 - `linkDestinationStart` finds where the destination after `](` or `]:` starts (past ECMAScript whitespace and one `<`); `linkDestinationEnd` runs to whitespace, `)`, `>`, `]`, or the end.
 - `type1NameEnd` matches a `TYPE1_TAG_NAMES` name not followed by a word character. `rawModeOpenerEnd` matches an opener a renderer stays inside (type 1 tag, `<?`, `<!--`, `<![CDATA[`, `<!X`) in any ASCII case; `RAW_MODE_MARKUP_CLOSER` gives each closer.
 - `screenMarkupBody` writes `<` before an ASCII letter as `&lt;` between a processing instruction's or CDATA section's first `>` and its terminator (`?>`, `]]>`).
-- `screenUnendedOpeners` writes `&lt;` for an opener a renderer stays inside (`rawModeOpenerEnd`) that starts a line after the first, past leading spaces and tabs, with no closer after it.
-- `screenMarkupBody` stops at the first terminator it does not find, and `isUnendedOpener` caches each closer's last index (`lastCloser`), so both stay linear; `screenRawImageAlts` resumes each search where the last ended.
+- `screenUnendedOpeners` writes `&lt;` for an opener a renderer stays inside (`rawModeOpenerEnd`) with no closer after it, past leading spaces and tabs, where marked starts a block: a line after the first, or right after the terminator of a `<?`, `<![CDATA[`, or `<!X` that itself starts a block (`restartsAt`), since marked ends those at the terminator and reads on in the same line (`<!X><?x` writes `<!X>&lt;?x`). A comment's `-->` may start at its first `-`, so `<!-->` is closed.
+- A browser hides the markup inside a comment (`<!--`) or bogus comment (`<?`, `<!X`, `<![CDATA[`), so writing only the opener's `<` as `&lt;` exposes it (`<!DOCTYPE html><?<style>` would write a live `<style>`). When `screenUnendedOpeners` neutralizes one of these openers, it also writes `&lt;` for every `<` before an ASCII letter, `/`, `!`, or `?`, in the same pass, across the region the browser hid:
+  - `<?`, `<!X`, `<![CDATA[`: up to the first `>` after the opener, else to the end of the screened string (one node's raw text)
+  - `<!--`: to the end of the screened string
+- `screenMarkupBody` stops at the first terminator it does not find, and `screenUnendedOpeners` caches each closer's next index (`nextCloser`) while it reads forward, so both stay linear; `screenRawImageAlts` resumes each search where the last ended.
 - `openTagOnOneLine` folds line breaks inside a raw element's opening tag (up to the first unquoted `>`): one between attributes becomes a space, one in a quoted value `&#10;`, one in a `{…}` value a space too.
-- `compileHtmlBlock`: an orphan closer re-emits bare with its trailing `_rawBody`; a `children` attribute is content for an element with none of its own and is never written as an attribute; `_rawOuter` is written without an added wrapper, except for an empty pair taking content; the raw attribute string wins over parsed `attrs` (parsed attrs lose formatting: a style object prints `[object Object]`), with override props appended so they win; a verbatim span appends body and closer after the rebuilt opener; the `text` field holds inner content only, so a non-void element appends its closer; children go on their own lines, and empty children write nothing.
+- `compileHtmlBlock`: an orphan closer re-emits bare with its trailing `_rawBody`; a `children` attribute is content for an element with none of its own and is never written as an attribute; `_rawOuter` is written without an added wrapper, except for an empty pair taking content; the raw attribute string wins over parsed `attrs` (parsed attrs lose formatting: a style object prints `[object Object]`), with override props appended so they win; a verbatim span appends body and closer after the rebuilt opener (a renamed type 1 block: "Renamed type 1 closer (html, markdown)"); the `text` field holds inner content only, so a non-void element appends its closer; children go on their own lines, and empty children write nothing.
 - `compileHtmlSelfClosing` writes an orphan closer as `_rawClose`, a `children` attribute as content, and a void tag's open tag only.
 - `compileHtmlComment` writes a raw node (`raw: true`, whose `text` holds its delimiters: a block-level comment, or a processing instruction, CDATA section, or declaration, which the parser also emits as `htmlComment` nodes) through `screenRawLinks`; an inline comment's text is screened the same way and wrapped in `<!--` and `-->`, or `>` alone under `_endsWithGT`.
 - `compileFrontmatter` writes the stored text, which already holds its `---` delimiters.

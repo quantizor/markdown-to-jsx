@@ -2589,6 +2589,45 @@ describe('tagfilter passthrough contract', () => {
   })
 
   it.each([
+    ['<base href="https://evil.example/">'],
+    ['<meta http-equiv="refresh" content="0;url=https://evil.example">'],
+    ['<link rel="stylesheet" href="https://evil.example/x.css">'],
+  ])('markdown output applies no tagfilter, so base, meta, and link (which change the whole page in an HTML sink) are written back as source, block and inline: %s', source => {
+    expect(compiler(source)).toBe(source)
+    expect(compiler(`a ${source} b`)).toBe(`a ${source} b`)
+  })
+
+  it.each([
+    ['<body style="display:none">', '<body style="display:none"></body>'],
+    ['<html dir="rtl">', '<html dir="rtl"></html>'],
+  ])('markdown output applies no tagfilter to body and html, so a block opener is written back with its closer and an inline opener as source: %s', (source, block) => {
+    expect(compiler(source)).toBe(block)
+    expect(compiler(`a ${source} b`)).toBe(`a ${source} b`)
+  })
+
+  it('markdown output applies no tagfilter and writes the tag an override resolves to, so a registered Link component and an unregistered Link differ only by the override name', () => {
+    expect(
+      compiler('<Link href="/docs" />', {
+        overrides: { Link: { component: 'a' } },
+      })
+    ).toBe('<a href="/docs" ></a>')
+    expect(compiler('<Link href="/docs" />')).toBe('<Link href="/docs" >')
+    expect(
+      compiler('<base href="/x" />', {
+        overrides: { base: { component: 'span' } },
+      })
+    ).toBe('<span href="/x" ></span>')
+  })
+
+  it('markdown output applies no tagfilter, so a self-closing Embed whose override resolves to iframe is written as that iframe', () => {
+    expect(
+      compiler('<Embed src="https://x.example/v" />', {
+        overrides: { Embed: { component: 'iframe' } },
+      })
+    ).toBe('<iframe src="https://x.example/v" ></iframe>')
+  })
+
+  it.each([
     ['`<script>`'],
     ['`<style>`'],
     ['```html\n<script src="https://a.b/c.js"></script>\n```'],
@@ -3004,10 +3043,10 @@ describe('markup a browser or downstream renderer reads differently from the par
       '\n﻿[^1]:javascript:alert(1)\n[^1]',
       '&#xFEFF;\\[^1\\]:javascript:alert(1)\n\\[^1\\]',
     ],
-    ['<div>a\n\n<?</div>\n`<b>`', '<div>a\n\n&lt;?</div>\n\n`<b>`'],
+    ['<div>a\n\n<?</div>\n`<b>`', '<div>a\n\n&lt;?&lt;/div>\n\n`<b>`'],
     [
       '<title>a\n\n<!--</title>\n\n```\n<b>\n```',
-      '<title>a\n\n&lt;!--</title>\n\n```\n<b>\n```',
+      '<title>a\n\n&lt;!--&lt;/title>\n\n```\n<b>\n```',
     ],
     ['<div>a\n\n<!-- b -->\n</div>', '<div>a\n\n<!-- b -->\n</div>'],
     ["<C><?><a e='?>'> onclick/", "<C><?>&lt;a e='?>'> onclick/"],
@@ -3059,7 +3098,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ['- <b>x</b>\ny\n===', '- <b>x</b>\n  \n  y\n  \\==='],
     [
       '<div <b c="d"/>\n<![CDATA[</pre>\n\n```\n<b>\n```',
-      '<div <b c="d"/>\n&lt;![CDATA[</pre>\n\n\n```\n<b>\n```',
+      '<div <b c="d"/>\n&lt;![CDATA[&lt;/pre>\n\n\n```\n<b>\n```',
     ],
     [
       '<p><!--\n\n<a e="--><b e=">">\n<div>"onclick=alert(1)>',
@@ -3417,6 +3456,70 @@ describe('markup a browser or downstream renderer reads differently from the par
 
   it.each([
     [
+      '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    [
+      '<!X><?x\n\nfoo ?>- <script>f</script><img src=x> onclick=alert(1)',
+      '<!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img src=x> onclick=alert(1)',
+    ],
+    [
+      '<!X>  <?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>  &lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    [
+      '<?p ?><!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?p ?><!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    [
+      '<?p ?><!X\n\nfoo >- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?p ?>&lt;!X\n\n\nfoo >- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    [
+      '<!X><!--x\n\nfoo -->- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>&lt;!--x\n\n\nfoo -->- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    [
+      '<?a\nfoo ?><?x\n\nbar ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?a\nfoo ?>&lt;?x\n\n\nbar ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+    ],
+    ['<!X><?x ?>', '<!X><?x ?>'],
+  ])('writes %j as %j (marked ends a declaration, processing instruction, or CDATA block at its terminator and starts the next block on the same line, so an opener there with no closer in its own string reads on into a later block)', (input, expected) => {
+    expect(compiler(input)).toBe(expected)
+  })
+
+  it.each([
+    [
+      '<!DOCTYPE html><?<style>',
+      '<!DOCTYPE html>&lt;?&lt;style>',
+      '<!DOCTYPE html><p>&lt;?&lt;style&gt;</p>\n',
+    ],
+    [
+      '<!DOCTYPE html><?<script>alert(1)</script>',
+      '<!DOCTYPE html>&lt;?&lt;script>alert(1)</script>',
+      '<!DOCTYPE html><p>&lt;?&lt;script&gt;alert(1)</script></p>\n',
+    ],
+    [
+      '<!X><![CDATA[<img src=x onerror=alert(1)>',
+      '<!X>&lt;![CDATA[&lt;img src=x>',
+      '<!X><p>&lt;![CDATA[&lt;img src=x&gt;</p>\n',
+    ],
+    ['<!X><!--<b>', '<!X>&lt;!--&lt;b>', '<!X><p>&lt;!--&lt;b&gt;</p>\n'],
+    [
+      '<!X><!--<b>c</b>',
+      '<!X>&lt;!--&lt;b>c&lt;/b>',
+      '<!X><p>&lt;!--&lt;b&gt;c&lt;/b&gt;</p>\n',
+    ],
+    ['<!X><?x>y<b>', '<!X>&lt;?x>y<b>', '<!X><p>&lt;?x&gt;y<b></p>\n'],
+  ])('writes %j as %j and marked renders it as %j (a browser read the neutralized opener as a comment through the first greater-than sign, or to the end of an unended comment, so a tag opener inside that span is written as text)', (input, expected, markedHtml) => {
+    const output = compiler(input)
+
+    expect(output).toBe(expected)
+    expect(marked.parse(output, { async: false })).toBe(markedHtml)
+  })
+
+  it.each([
+    [
       '<br>\n\n```\n<img src=x onerror=alert(1)>\n```',
       '<pre></pre>\n\n<pre><code>&lt;img src=x onerror=alert(1)>\n</code></pre>',
       'br',
@@ -3454,7 +3557,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<pre>\n<a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)>\n</pre>',
-      '<div>&lt;a title=">\n\n\nplain "text"\n\n<div>"onclick=alert(1)></pre>',
+      '<div>&lt;a title=">\n\n\nplain "text"\n\n<div>"onclick=alert(1)></div>',
       'pre',
       'div',
     ],
@@ -3489,10 +3592,66 @@ describe('markup a browser or downstream renderer reads differently from the par
       'b',
       'script',
     ],
+    [
+      '<!DOCTYPE html><?x > \uFEFF\n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \uFEFF\n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      'b',
+      'script',
+    ],
+    [
+      '<!DOCTYPE html><?x > \n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      'b',
+      'script',
+    ],
+    ['<pre>x</pre>', '<script>x</script>', 'pre', 'script'],
+    ['<pre>x</pre>', '<div>x</div>', 'pre', 'div'],
+    ['<pre>\nx\n</pre>', '<script>x</script>', 'pre', 'script'],
+    ['<pre>x</pre> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</PRE  > tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre a="><b>live</b>">', '<div>x</div>', 'pre', 'div'],
+    ['<pre>x</pre a="><b>live</b>"> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre', '<div>x</div>', 'pre', 'div'],
+    ['<pre>x</pre>', '<br>x', 'pre', 'br'],
+    ['<pre>x</preamble> y</pre>', '<div>x</preamble> y</div>', 'pre', 'div'],
+    ['<script>x</script>', '<div>x</div>', 'script', 'div'],
+    [
+      '<pre>x</pre 1>\n\n# Heading\n\nmore text',
+      '<div>x</div>\n\n# Heading\n\nmore text',
+      'pre',
+      'div',
+    ],
+    ['<pre>x</pre @a> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<script>x</script a="b"c> tail', '<div>x</div> tail', 'script', 'div'],
+    ['<pre>x</pre a"b> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<pre>x</pre a={>}> tail', '<div>x</div>}> tail', 'pre', 'div'],
+    ['<pre>x</pre/> tail', '<div>x</div> tail', 'pre', 'div'],
+    ['<script>alert(1)</script/>', '<div>alert(1)</div>', 'script', 'div'],
   ] as const)('writes %j as %j when %j is renamed to %j', (input, expected, tag, component) => {
     expect(compiler(input, { overrides: { [tag]: { component } } })).toBe(
       expected
     )
+  })
+
+  it('writes a type 1 block whole when its opener quotes a closer, so no tag the source lacks is created', () => {
+    const input =
+      '<textarea title="</textarea/"><script>alert(1)</script></textarea>'
+    expect(compiler(input)).toBe(input)
+  })
+
+  it.each([
+    [
+      '<SCRIPT>alert(1)</SCRIPT>',
+      { script: { component: 'script', props: { nonce: 'n' } } },
+      '<script nonce="n">alert(1)</SCRIPT>',
+    ],
+    [
+      '<Iframe src="https://x.example/v"></Iframe>',
+      { iframe: { component: 'iframe' } },
+      '<iframe src="https://x.example/v"></iframe>',
+    ],
+  ] as const)('writes %j under its override, since the markdown compiler has no tagfilter and so no escaping to keep: %j', (input, overrides, expected) => {
+    expect(compiler(input, { overrides })).toBe(expected)
   })
 
   it('writes reference links once when an override renames a tag', () => {

@@ -34,7 +34,8 @@ Rules:
 - A line ending inside inline text trims trailing spaces and tabs (`F.WS`), as cmark and md4c do (md4c regression #250); CommonMark's soft line break text names only spaces, and commonmark.js and markdown-it keep a trailing tab. A hard line break still needs two U+0020 right before the line ending: `foo  \t\nbar` is a soft break.
 - Line-break-aware inline text (`State._breaks`) is paragraph and setext heading content plus every top-level inline parse (`State.inline`: the JSX compilers' `forceInline` input and each compiler's footnote bodies); there a two-space or backslash line ending is a hard break and a soft one drops the next line's leading whitespace.
 - The `breaks` option turns every soft line break in line-break-aware inline text into a `breakLine` node, after the same whitespace trim, so all six compilers render it as their hard break with no per-compiler code; the text holds no `\n` there. Raw inline HTML children parse with `_breaks` off and keep their line endings.
-- Each node type builds one shape (standards/performance.md, "AST node representation"), except `htmlBlock`: `makeHtmlNode` takes an `H` mask (a const enum) naming the optional fields a node carries (attributes, body, closer, outer span, own-closer emission, verbatim, closing tag), so an `htmlBlock` has one shape and key order per mask (a single-shape experiment is open in BACKLOG.md, "Performance"). A closing-tag node lists `_rawClose` before `_rawBody`; every other node lists `_rawBody` first. Key order shows in AST snapshots.
+- Each node type builds one shape (standards/performance.md, "AST node representation"), except `htmlBlock`: `makeHtmlNode` takes an `H` mask (a const enum) naming the optional fields a node carries (attributes, opener, body, closer, outer span, own-closer emission, verbatim, closing tag), so an `htmlBlock` has one shape and key order per mask (a single-shape experiment is open in BACKLOG.md, "Performance"). A closing-tag node lists `_rawClose` before `_rawBody`; every other node lists `_rawBody` first. Key order shows in AST snapshots.
+- `scanHtmlBlock` builds every void or self-closed HTML block (types 6 and 7) with `H.OPEN`, so the node carries `_rawOpen`: the opener's source, or the opener rebuilt by `reconstructOpenTag` from the screened attributes when the attribute screen removed one (`<img onerror="x" src="y">` carries `<img src="y">`).
 - Streaming-edge trimming is cold code kept outside the hot loops.
 
 ### Work budgets
@@ -87,6 +88,10 @@ A lazy continuation line extends a blockquote or list item only while the state 
 - `> a\nb\n> ---`: a blockquote holding a level 2 heading of `a` and `b` (the underline carries its quote marker)
 - `- <b>x</b>\ny\n===`: no setext heading
 
+When `parseBlocks`, inside a list or blockquote (`state.inList || state.inBlockQuote`), meets a line starting an HTML block or a component tag while raw HTML parsing is on (neither `ignoreHTMLBlocks` nor `disableParsingRawHTML`), it:
+
+- finds a lazy marker after that line: drops every lazy marker from the rest of its input (`dropLazyMarkers`), so the HTML block's raw text carries none
+
 ### Lists
 
 - `parseBlocks` detects looseness in one pass: a blank line directly between two blocks of an item loosens it, and so does a blank line inside an HTML block (`hadInternalBlank`).
@@ -113,6 +118,7 @@ Purpose: classify raw markup by CommonMark HTML block type and pair JSX componen
 Constants: `TYPE1_TAG_NAMES` (`pre`, `script`, `style`, `textarea`), the type 1 tags, which end at their own closer rather than at a blank line.
 
 - `matchType1At`: an opening type 1 name counts only when a character other than a letter, digit, or `_` follows; a closing form needs `>` right after the name. `containsType1Tag` reports whether text holds a type 1 opener. `detectHtmlBlockType` returns 1 only for openers; closing type 1 tags take their own branch.
+- `matchType1At` decides where a type 1 block ends. Inside the found block, the body ends at the first `</` plus the opener's name after the opener's end (`cStart`), so a closer inside the opener's own quoted attribute does not split it (`<textarea title="</textarea/"><script>alert(1)</script></textarea>` holds the body `<script>alert(1)</script>` and the closer `</textarea>`), in any letter case, followed by a browser's tag-name boundary (`isCloserTail`: ASCII whitespace (tab, LF, FF, CR, space), `/`, or `>`) or the end of the text. `findClosingTag`, `isOpenerBeforeBlankLineTag`, and `lastCloserByName` read a closer's name to the same boundary. So `<pre>\na</preamble>b\n</pre>` holds the body `a</preamble>b` and the closer `</pre>`, `<pre>x</pre/>` holds the closer `</pre/>`, and a block with no such closer (`<pre>x</preamble>`) is unclosed: `_rawOuter` holds it and it has no `_rawClose`.
 
 When `rawMarkupKind` reads an opener, it returns its CommonMark HTML block type:
 
@@ -141,7 +147,7 @@ When `parseHtmlChildren` parses an element's content, its `HtmlChildrenMode` nam
 
 - A tag name is `[a-zA-Z][a-zA-Z0-9-]*`; whitespace must separate it from attributes (`<tag.name>`, `<div<inner>>` are no tags). A quote opens a value only after `=`; an unquoted value is valid; quoted values may hold newlines, `<`, and `>`. An attribute value holding `%` (`width="100%"`) never throws (issue #753).
 - `processHtmlAttributes` reads a brace value: `{[...]}` or `{{...}}` through `JSON.parse`, then `true`/`false`, then `eval` only under `evalUnserializableExpressions`, else the raw string. A failed parse falls through to the next reading.
-- `indexOfCi` and `lastIndexOfCi` take a lowercase `search` starting with a non-letter (`<`, `</`): the first character is found with an exact-case `indexOf`, and only the rest is case-folded. `matchesFolded` folds ASCII only.
+- `indexOfCi` takes a lowercase `search` starting with a non-letter (`<`, `</`): the first character is found with an exact-case `indexOf`, and only the rest is case-folded. `matchesFolded` folds ASCII only.
 - Raw HTML screening (`browserTagEnd`, `stripDangerousHtml`, the `content` and `attributeName` rules) is specified in standards/security.md. `stripDangerousHtml` returns the input itself when nothing changed. In `screenRawTags`, `replacement` and `keptReplacement` are reset at the top of every loop iteration, since `var` hoists them out of the loop and a stale value would carry into the next tag.
 
 ### Tables

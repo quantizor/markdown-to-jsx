@@ -78,7 +78,7 @@ Some special features of the library:
 /** v9 */ compiler('&le; symbol')
 ```
 
-- **`tagfilter` enabled by default**: Dangerous HTML tags (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`) are escaped by default across the React, HTML, Solid, Vue, and React Native outputs. Matching GFM, only each tag's leading `<` is neutralized; the body and closing tag stay visible as inert text, and allowed nested tags inside a filtered parent still render normally.
+- **`tagfilter` enabled by default**: Dangerous HTML tags (`script`, `iframe`, `style`, `title`, `textarea`, `xmp`, `noembed`, `noframes`, `plaintext`, `base`, `body`, `html`, `link`, `meta`) are escaped by default across the React, HTML, Solid, Vue, and React Native outputs. The last five go beyond GFM's list because each one changes the whole page from anywhere in the document: `base` sends every relative link and image to another site, a stray `body` or `html` tag can restyle or hide the host page, a `meta` refresh redirects the page, and a `link` stylesheet loads someone else's CSS. As in GFM, only each tag's leading `<` is neutralized; any content and closing tag stay visible as inert text, and allowed nested tags inside a filtered parent still render normally.
 
 ```typescript
 /** v8 */ tags rendered as JSX elements
@@ -521,7 +521,7 @@ A code block or code span whose contents would be unsafe read as raw HTML or a l
 | `sanitizer`                     | `function`                    | built-in | Custom URL sanitizer function. See [sanitizer](#optionssanitizer) for details.                                                    |
 | `slugify`                       | `function`                    | built-in | Custom slug generation for heading IDs. See [slugify](#optionsslugify) for details.                                               |
 | `optimizeForStreaming`          | `boolean`                     | `false`  | Suppress rendering of incomplete markdown syntax for streaming. See [Streaming Markdown](#streaming-markdown) for details.        |
-| `tagfilter`                     | `boolean`                     | `true`   | Escape dangerous HTML tags (`script`, `iframe`, `style`, etc.) to prevent XSS.                                                    |
+| `tagfilter`                     | `boolean`                     | `true`   | Escape dangerous HTML tags (`script`, `iframe`, `style`, etc.) so raw HTML cannot run scripts or take over the page.              |
 | `wrapper`                       | `string \| component \| null` | `'div'`  | Wrapper element for multiple children (every output except markdown). See [wrapper](#optionswrapper) for details.                 |
 | `wrapperProps`                  | `object`                      | -        | Props for wrapper element (every output except markdown). See [wrapperProps](#optionswrapperprops) for details.                   |
 

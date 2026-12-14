@@ -772,21 +772,18 @@ export function getFilteredTagEmit(
   var rawAttrs = htmlNode._rawAttrs
   var close = `</${tag}>`
 
-  if (!selfClosing && htmlNode._isClosingTag) {
+  if (htmlNode._isClosingTag) {
     return {
       kind: 'literal',
       literal: (htmlNode._rawClose || close) + (htmlNode._rawBody || ''),
     }
   }
 
+  if (htmlNode._rawOpen !== undefined) {
+    return { kind: 'literal', literal: htmlNode._rawOpen }
+  }
+
   if (selfClosing) {
-    var scNode = node as MarkdownToJSX.HTMLSelfClosingNode
-    if (scNode._isClosingTag) {
-      return { kind: 'literal', literal: scNode._rawClose || close }
-    }
-    if (scNode._rawOpen) {
-      return { kind: 'literal', literal: scNode._rawOpen }
-    }
     return {
       kind: 'literal',
       literal: filteredOpenTag(tag, rawAttrs, node.attrs, ' />'),
@@ -794,12 +791,13 @@ export function getFilteredTagEmit(
   }
 
   var open = filteredOpenTag(tag, rawAttrs, node.attrs, '>')
+  var addedClose = isVoidElement(tag) ? '' : close
   var kids = htmlNode.children
   var hasKids = kids != null && kids.length > 0
 
   if (htmlNode._verbatim && htmlNode._rawOuter !== undefined) {
     if (hasKids) {
-      return { kind: 'sandwich', open, close }
+      return { kind: 'sandwich', open, close: addedClose }
     }
     return { kind: 'literal', literal: htmlNode._rawOuter }
   }
@@ -810,7 +808,7 @@ export function getFilteredTagEmit(
       literal:
         open +
         (htmlNode._rawBody || '') +
-        (htmlNode._rawClose || (rawAttrs === undefined ? close : '')),
+        (htmlNode._rawClose || (rawAttrs === undefined ? addedClose : '')),
     }
   }
 
@@ -819,13 +817,13 @@ export function getFilteredTagEmit(
     for (var i = 0; i < kids.length; i++) {
       var kid = kids[i]
       if (kid.type !== RuleType.text) {
-        return { kind: 'sandwich', open, close }
+        return { kind: 'sandwich', open, close: addedClose }
       }
       plain += kid.text
     }
     return {
       kind: 'literal',
-      literal: open + (screenText ? screenText(plain) : plain) + close,
+      literal: open + (screenText ? screenText(plain) : plain) + addedClose,
     }
   }
 
@@ -833,7 +831,7 @@ export function getFilteredTagEmit(
   if (body && body.indexOf(close) !== -1) {
     return { kind: 'literal', literal: open + body }
   }
-  return { kind: 'literal', literal: open + body + close }
+  return { kind: 'literal', literal: open + body + addedClose }
 }
 
 export function assembleFilteredTagChildren<T>(
@@ -1107,23 +1105,39 @@ export function getOverrideProps<
   return typeof override === 'object' && override.props ? override.props : {}
 }
 
-var TAGFILTER_TAGS = new Set([
-  'title',
-  'textarea',
-  'style',
-  'xmp',
+var TAGFILTER_TAG_NAMES = [
+  'base',
+  'body',
+  'html',
   'iframe',
+  'link',
+  'meta',
   'noembed',
   'noframes',
-  'script',
   'plaintext',
-])
+  'script',
+  'style',
+  'textarea',
+  'title',
+  'xmp',
+]
 
-var TAGFILTER_R =
-  /<(\/?)(title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)(\s|>|\/)/gi
+var TAGFILTER_TAGS = new Set(TAGFILTER_TAG_NAMES)
+
+var TAGFILTER_R = new RegExp(
+  `<(\\/?)(${TAGFILTER_TAG_NAMES.join('|')})(\\s|>|\\/)`,
+  'gi'
+)
 
 export function shouldFilterTag(tagName: string): boolean {
   return TAGFILTER_TAGS.has(tagName.toLowerCase())
+}
+
+export function isRenamedTag(written: string, resolved: unknown): boolean {
+  return (
+    typeof resolved !== 'string' ||
+    resolved.toLowerCase() !== written.toLowerCase()
+  )
 }
 
 export function containsTagfilterTag(text: string): boolean {
