@@ -142,6 +142,8 @@ Case construction:
 
 - `OVERRIDE_KEY_COUNT` approximates a large `overrides` map; `TAG_ID_WIDTH` pads every tag id to one width so a tag name never grows with n; `distinctTags` gives each unit its own tag name so no two openers share a closer.
 - Each case names the scanner or screen it watches and, where one exists, its issue (`link-empty-dest-openers`: issue #874).
+- A unit's cost sets a shape's `large`, since growth stops only at `TARGET_MS` or `MAX_SIZE` (n counts units, not characters). Both extremes read as super-linear growth on CI under a linear parser, because memory cost grows faster than the parse: a near-free unit grows to tens of megabytes of input, and a unit that builds an AST node pays garbage collection, which process CPU time counts.
+- A shape keeps each unit's work inside the scanner it watches: a unit short enough that the scan dominates its cost, and a trigger that runs the scan without building a node (`inline-long-paragraph-sparse-candidates`: a lone `*` starts the candidate scan and stays in the paragraph's text node).
 
 ## Paired timing gate
 
