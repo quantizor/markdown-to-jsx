@@ -981,6 +981,11 @@ describe('AST node rendering', () => {
       '<View><View><Text>• </Text><View><Text>a\n#b</Text></View></View></View>',
     ],
     ['> a\n<b>b</b> c', '<View><Text>a\n<Text>b</Text> c</Text></View>'],
+    ['> a\n<br>', '<View><Text>a\n<Text></Text></Text></View>'],
+    [
+      '1. a\n2. b\n<br>\n3. c',
+      '<View><View><Text>1. </Text><View><Text>a</Text></View></View><View><Text>2. </Text><View><Text>b\n<Text></Text></Text></View></View><View><Text>3. </Text><View><Text>c</Text></View></View></View>',
+    ],
     ['> a\n3.5 b', '<View><Text>a\n3.5 b</Text></View>'],
     [
       '- a\n```\nb\n```',

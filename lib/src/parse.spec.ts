@@ -4432,6 +4432,8 @@ describe('lazy continuation of a blockquote or list item', () => {
     ['- a\n~~b~~ c', '<ul><li>a\n<del>b</del> c</li></ul>'],
     ['- a\n#b', '<ul><li>a\n#b</li></ul>'],
     ['> a\n<b>b</b> c', '<blockquote><p>a\n<b>b</b> c</p></blockquote>'],
+    ['> a\n<br>', '<blockquote><p>a\n<br></p></blockquote>'],
+    ['1. a\n2. b\n<br>\n3. c', '<ol><li>a</li><li>b\n<br></li><li>c</li></ol>'],
     ['> a\n3.5 b', '<blockquote><p>a\n3.5 b</p></blockquote>'],
     ['- a\n```\nb\n```', '<ul><li>a</li></ul><pre><code>b</code></pre>'],
     ['- a\n# b', '<ul><li>a</li></ul><h1 id="b">b</h1>'],
@@ -7231,20 +7233,21 @@ describe('text normalization edge cases', () => {
                 {
                   "text": 
         "foo
-        bar"
+        bar
+        "
         ,
                   "type": "text",
+                },
+                {
+                  "_isClosingTag": true,
+                  "_rawClose": "</script>",
+                  "attrs": {},
+                  "tag": "script",
+                  "type": "htmlSelfClosing",
                 },
               ],
             ],
             "type": "unorderedList",
-          },
-          {
-            "_isClosingTag": true,
-            "_rawClose": "</script>",
-            "attrs": {},
-            "tag": "script",
-            "type": "htmlSelfClosing",
           },
         ]
       `)

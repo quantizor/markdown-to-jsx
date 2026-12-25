@@ -790,6 +790,8 @@ describe('markdown compiler', () => {
       ['- a\n~~b~~ c', '- a\n  ~~b~~ c'],
       ['- a\n#b', '- a\n  \\#b'],
       ['> a\n<b>b</b> c', '> a\n> <b>b</b> c'],
+      ['> a\n<br>', '> a\n> <br>'],
+      ['1. a\n2. b\n<br>\n3. c', '1. a\n2. b\n   <br>\n3. c'],
       ['> a\n3.5 b', '> a\n> 3\\.5 b'],
       ['- a\n```\nb\n```', '- a\n\n```\nb\n```'],
       ['- a\n# b', '- a\n\n# b'],

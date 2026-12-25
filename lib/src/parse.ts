@@ -1709,28 +1709,6 @@ function fenceOpenLen(s: string, i: number, e: number): number {
   return n
 }
 
-function htmlBlockTypeAt(
-  s: string,
-  i: number,
-  e: number,
-  inParagraph: boolean,
-  opts: ParseOptions
-): number {
-  if (
-    opts.ignoreHTMLBlocks ||
-    opts.disableParsingRawHTML ||
-    matchAutolinkEnd(s, i, e) !== -1
-  ) {
-    return 0
-  }
-  var type = detectHtmlBlockType(s, i, inParagraph)
-  return !(type || inParagraph) &&
-    matchType1At(s, i, true) &&
-    isBlank(s, s.indexOf('>', i) + 1, e)
-    ? 7
-    : type
-}
-
 // biome-ignore lint/suspicious/noConstEnum: the bundler inlines const enum members; a plain const would stay a variable in the minified dist
 const enum LineBlockMode {
   ParagraphEnd = 0,
@@ -1758,7 +1736,9 @@ function lineStartsBlock(
   }
   if (c === $.CHAR_LT && mode !== LineBlockMode.TableRowEnd) {
     return (
-      htmlBlockTypeAt(s, i, le, mode === LineBlockMode.ParagraphEnd, opts) !== 0
+      !(opts.ignoreHTMLBlocks || opts.disableParsingRawHTML) &&
+      matchAutolinkEnd(s, i, le) === -1 &&
+      detectHtmlBlockType(s, i, true) !== 0
     )
   }
   if (
@@ -1956,8 +1936,15 @@ function openAfter(open: number, s: string, opts: ParseOptions): number {
   ) {
     return OpenState.None
   }
-  if (c === $.CHAR_LT) {
-    var type = htmlBlockTypeAt(s, i, e, open === OpenState.Paragraph, opts)
+  if (
+    c === $.CHAR_LT &&
+    !(opts.ignoreHTMLBlocks || opts.disableParsingRawHTML) &&
+    matchAutolinkEnd(s, i, e) === -1
+  ) {
+    var type = detectHtmlBlockType(s, i, open === OpenState.Paragraph)
+    if (!type && open !== OpenState.Paragraph && matchType1At(s, i, true)) {
+      type = isBlank(s, s.indexOf('>', i) + 1, e) ? 7 : 0
+    }
     if (type) {
       return type > OpenEncoding.RawHtmlLastType
         ? OpenState.HtmlBlockType6Or7

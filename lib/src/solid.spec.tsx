@@ -636,6 +636,11 @@ describe('blockquotes', () => {
     ['- a\n~~b~~ c', '<ul><li>a\n<del>b</del> c</li></ul>'],
     ['- a\n#b', '<ul><li>a\n#b</li></ul>'],
     ['> a\n<b>b</b> c', '<blockquote><p>a\n<b>b</b> c</p></blockquote>'],
+    ['> a\n<br>', '<blockquote><p>a\n<br></br></p></blockquote>'],
+    [
+      '1. a\n2. b\n<br>\n3. c',
+      '<ol><li>a</li><li>b\n<br></br></li><li>c</li></ol>',
+    ],
     ['> a\n3.5 b', '<blockquote><p>a\n3.5 b</p></blockquote>'],
     [
       '- a\n```\nb\n```',

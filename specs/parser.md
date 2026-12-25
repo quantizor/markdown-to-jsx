@@ -62,7 +62,7 @@ When `lineStartsBlock` runs, its `LineBlockMode` names the question:
 - `LazyLine`: does the line end the lazy paragraph of a blockquote or list item
 - `TableRowEnd`: does the line end a table body (a `<` never ends one)
 
-A lazy line ends its blockquote or list item only when it starts a block: a heading, a fence, a thematic break, a quote, a list item, or an HTML block of any type, 7 included, since the paragraph it would continue belongs to the container the line has left. A line that opens with inline syntax (`` `code` ``, `~~text~~`, `<b>x</b> y`, an autolink) or with text that only looks like a marker (`#tag`, `3.5`) continues the paragraph.
+A lazy line ends its blockquote or list item only when it starts a block: a heading, a fence, a thematic break, a quote, a list item, or an HTML block of type 1 to 6. A tag that would open a type 7 block (`<br>`, `<img src="u">`, `</script>`) continues the paragraph, as it does behind the container's marker (CommonMark 0.31.2, HTML blocks: type 7 cannot interrupt a paragraph; cmark-gfm still ends the container there). A line that opens with inline syntax (`` `code` ``, `~~text~~`, `<b>x</b> y`, an autolink) or with text that only looks like a marker (`#tag`, `3.5`) continues the paragraph.
 
 Constants: `OpenState` and `OpenEncoding` (const enums, inlined by the bundler). `openAfter` returns what is open at the end of a container's content after one more line:
 
