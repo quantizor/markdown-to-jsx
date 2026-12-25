@@ -1709,12 +1709,33 @@ function fenceOpenLen(s: string, i: number, e: number): number {
   return n
 }
 
+function htmlBlockTypeAt(
+  s: string,
+  i: number,
+  e: number,
+  inParagraph: boolean,
+  opts: ParseOptions
+): number {
+  if (
+    opts.ignoreHTMLBlocks ||
+    opts.disableParsingRawHTML ||
+    matchAutolinkEnd(s, i, e) !== -1
+  ) {
+    return 0
+  }
+  var type = detectHtmlBlockType(s, i, inParagraph)
+  return !(type || inParagraph) &&
+    matchType1At(s, i, true) &&
+    isBlank(s, s.indexOf('>', i) + 1, e)
+    ? 7
+    : type
+}
+
 // biome-ignore lint/suspicious/noConstEnum: the bundler inlines const enum members; a plain const would stay a variable in the minified dist
 const enum LineBlockMode {
   ParagraphEnd = 0,
-  QuoteLazyLine = 1,
-  ListLazyLine = 2,
-  TableRowEnd = 3,
+  LazyLine = 1,
+  TableRowEnd = 2,
 }
 
 function lineStartsBlock(
@@ -1730,22 +1751,15 @@ function lineStartsBlock(
     return true
   }
   if (c === $.CHAR_HASH) {
-    return mode === LineBlockMode.ParagraphEnd
-      ? atxLevel(s, i, le, opts) > 0
-      : true
+    return atxLevel(s, i, le, opts) > 0
   }
   if (c === $.CHAR_BACKTICK || c === $.CHAR_TILDE) {
-    return mode === LineBlockMode.ParagraphEnd ||
-      mode === LineBlockMode.TableRowEnd
-      ? countChar(s, i, le, c) >= 3
-      : true
+    return fenceOpenLen(s, i, le) > 0
   }
   if (c === $.CHAR_LT && mode !== LineBlockMode.TableRowEnd) {
-    return mode === LineBlockMode.ParagraphEnd
-      ? !(opts.ignoreHTMLBlocks || opts.disableParsingRawHTML) &&
-          matchAutolinkEnd(s, i, le) === -1 &&
-          detectHtmlBlockType(s, i, true) !== 0
-      : true
+    return (
+      htmlBlockTypeAt(s, i, le, mode === LineBlockMode.ParagraphEnd, opts) !== 0
+    )
   }
   if (
     (c === $.CHAR_DASH || c === $.CHAR_ASTERISK || c === $.CHAR_UNDERSCORE) &&
@@ -1772,14 +1786,6 @@ function lineStartsBlock(
           s.charCodeAt(i + 1) === $.CHAR_PAREN_CLOSE) &&
         isCF(s.charCodeAt(i + 2), F.WS) &&
         !isBlank(s, i + 2, le)
-      )
-    }
-    if (mode === LineBlockMode.QuoteLazyLine) {
-      var oi = skipMask(s, i, le, F.DIGIT)
-      return (
-        oi < le &&
-        (s.charCodeAt(oi) === $.CHAR_PERIOD ||
-          s.charCodeAt(oi) === $.CHAR_PAREN_CLOSE)
       )
     }
     return checkListMarker(s, lineStart, le) !== null
@@ -1844,25 +1850,12 @@ function openAfter(open: number, s: string, opts: ParseOptions): number {
 
   if (matched < _depth) {
     indent(s, p, e)
-    var unmatchedQuote = false
-    for (var u = matched; u < _depth; u++) {
-      unmatchedQuote = unmatchedQuote || _containers[u] === 0
-    }
     if (
       open === OpenState.Paragraph &&
       p + _indentChars < e &&
       !(
         _indentSpaces < 4 &&
-        lineStartsBlock(
-          s,
-          p,
-          p + _indentChars,
-          e,
-          unmatchedQuote
-            ? LineBlockMode.QuoteLazyLine
-            : LineBlockMode.ListLazyLine,
-          opts
-        )
+        lineStartsBlock(s, p, p + _indentChars, e, LineBlockMode.LazyLine, opts)
       )
     ) {
       return open
@@ -1963,15 +1956,8 @@ function openAfter(open: number, s: string, opts: ParseOptions): number {
   ) {
     return OpenState.None
   }
-  if (
-    c === $.CHAR_LT &&
-    !(opts.ignoreHTMLBlocks || opts.disableParsingRawHTML) &&
-    matchAutolinkEnd(s, i, e) === -1
-  ) {
-    var type = detectHtmlBlockType(s, i, open === OpenState.Paragraph)
-    if (!type && open !== OpenState.Paragraph && matchType1At(s, i, true)) {
-      type = isBlank(s, s.indexOf('>', i) + 1, e) ? 7 : 0
-    }
+  if (c === $.CHAR_LT) {
+    var type = htmlBlockTypeAt(s, i, e, open === OpenState.Paragraph, opts)
     if (type) {
       return type > OpenEncoding.RawHtmlLastType
         ? OpenState.HtmlBlockType6Or7
@@ -2404,14 +2390,7 @@ function scanBlockquote(
       var lazyStart = end + _indentChars
       if (
         _indentSpaces < 4 &&
-        lineStartsBlock(
-          s,
-          end,
-          lazyStart,
-          le,
-          LineBlockMode.QuoteLazyLine,
-          opts
-        )
+        lineStartsBlock(s, end, lazyStart, le, LineBlockMode.LazyLine, opts)
       ) {
         break
       }
@@ -2596,7 +2575,7 @@ function scanList(
     if (
       canBeLazy &&
       open === OpenState.Paragraph &&
-      !lineStartsBlock(s, end, i, le, LineBlockMode.ListLazyLine, opts)
+      !lineStartsBlock(s, end, i, le, LineBlockMode.LazyLine, opts)
     ) {
       trailingBlankStart = -1
       curRaw +=

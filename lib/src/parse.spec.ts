@@ -4425,6 +4425,22 @@ describe('lazy continuation of a blockquote or list item', () => {
     ['- # h\nlazy', '<ul><li><h1 id="h">h</h1></li></ul><p>lazy</p>'],
     ['> ---\nlazy', '<blockquote><hr /></blockquote><p>lazy</p>'],
     [
+      '1. a\n2. b\n`c` d\n3. e',
+      '<ol><li>a</li><li>b\n<code>c</code> d</li><li>e</li></ol>',
+    ],
+    ['> a\n`b` c', '<blockquote><p>a\n<code>b</code> c</p></blockquote>'],
+    ['- a\n~~b~~ c', '<ul><li>a\n<del>b</del> c</li></ul>'],
+    ['- a\n#b', '<ul><li>a\n#b</li></ul>'],
+    ['> a\n<b>b</b> c', '<blockquote><p>a\n<b>b</b> c</p></blockquote>'],
+    ['> a\n3.5 b', '<blockquote><p>a\n3.5 b</p></blockquote>'],
+    ['- a\n```\nb\n```', '<ul><li>a</li></ul><pre><code>b</code></pre>'],
+    ['- a\n# b', '<ul><li>a</li></ul><h1 id="b">b</h1>'],
+    ['- a\n<div>b</div>', '<ul><li>a</li></ul><div>b</div>'],
+    [
+      '> a\n2. b',
+      '<blockquote><p>a</p></blockquote><ol start="2"><li>b</li></ol>',
+    ],
+    [
       '> ```\n> a\nlazy',
       '<blockquote><pre><code>a</code></pre></blockquote><p>lazy</p>',
     ],

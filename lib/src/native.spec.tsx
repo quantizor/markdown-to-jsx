@@ -968,6 +968,37 @@ describe('AST node rendering', () => {
     ],
     ['> ---\nlazy', '<View><View><View></View></View><Text>lazy</Text></View>'],
     [
+      '1. a\n2. b\n`c` d\n3. e',
+      '<View><View><Text>1. </Text><View><Text>a</Text></View></View><View><Text>2. </Text><View><Text>b\n<Text>c</Text> d</Text></View></View><View><Text>3. </Text><View><Text>e</Text></View></View></View>',
+    ],
+    ['> a\n`b` c', '<View><Text>a\n<Text>b</Text> c</Text></View>'],
+    [
+      '- a\n~~b~~ c',
+      '<View><View><Text>• </Text><View><Text>a\n<Text>b</Text> c</Text></View></View></View>',
+    ],
+    [
+      '- a\n#b',
+      '<View><View><Text>• </Text><View><Text>a\n#b</Text></View></View></View>',
+    ],
+    ['> a\n<b>b</b> c', '<View><Text>a\n<Text>b</Text> c</Text></View>'],
+    ['> a\n3.5 b', '<View><Text>a\n3.5 b</Text></View>'],
+    [
+      '- a\n```\nb\n```',
+      '<View><View><View><Text>• </Text><View><Text>a</Text></View></View></View><View><Text>b</Text></View></View>',
+    ],
+    [
+      '- a\n# b',
+      '<View><View><View><Text>• </Text><View><Text>a</Text></View></View></View><Text>b</Text></View>',
+    ],
+    [
+      '- a\n<div>b</div>',
+      '<View><View><View><Text>• </Text><View><Text>a</Text></View></View></View><View><Text>b</Text></View></View>',
+    ],
+    [
+      '> a\n2. b',
+      '<View><View><Text>a</Text></View><View><View><Text>2. </Text><View><Text>b</Text></View></View></View></View>',
+    ],
+    [
       '> ```\n> a\nlazy',
       '<View><View><View><Text>a</Text></View></View><Text>lazy</Text></View>',
     ],
