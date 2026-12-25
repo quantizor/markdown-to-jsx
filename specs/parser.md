@@ -59,9 +59,10 @@ Purpose: one classifier, `lineStartsBlock`, decides whether a line starts a bloc
 When `lineStartsBlock` runs, its `LineBlockMode` names the question:
 
 - `ParagraphEnd`: does the line start a block that may interrupt a paragraph
-- `QuoteLazyLine`: does the line end a blockquote's lazy paragraph
-- `ListLazyLine`: does the line end a list item's lazy paragraph
+- `LazyLine`: does the line end the lazy paragraph of a blockquote or list item
 - `TableRowEnd`: does the line end a table body (a `<` never ends one)
+
+A lazy line ends its blockquote or list item only when it starts a block: a heading, a fence, a thematic break, a quote, a list item, or an HTML block of type 1 to 6. A tag that would open a type 7 block (`<br>`, `<img src="u">`, `</script>`) continues the paragraph, as it does behind the container's marker (CommonMark 0.31.2, HTML blocks: type 7 cannot interrupt a paragraph; cmark-gfm still ends the container there). A line that opens with inline syntax (`` `code` ``, `~~text~~`, `<b>x</b> y`, an autolink) or with text that only looks like a marker (`#tag`, `3.5`) continues the paragraph.
 
 Constants: `OpenState` and `OpenEncoding` (const enums, inlined by the bundler). `openAfter` returns what is open at the end of a container's content after one more line:
 
@@ -74,7 +75,7 @@ Constants: `OpenState` and `OpenEncoding` (const enums, inlined by the bundler).
 When `openAfter` reads the next line, it:
 
 - matches every container while a fence or raw HTML block is open: reads the rest of the line as that block's content, never as a container marker (`> ```\n> > ```` keeps `> ```` as code)
-- matches fewer containers while a paragraph is open, and the rest of the line is non-blank and ends no lazy paragraph (`QuoteLazyLine` when an unmatched container is a blockquote, `ListLazyLine` otherwise): continues the paragraph with every container kept open (`> > 1.  one\n> >\n> >     two\nthree`)
+- matches fewer containers while a paragraph is open, and the rest of the line is non-blank and ends no lazy paragraph (`LazyLine`): continues the paragraph with every container kept open (`> > 1.  one\n> >\n> >     two\nthree`)
 - matches fewer containers otherwise: closes the unmatched containers and the block they held, then reads the line in what is left (`> - a\n>     ```\n> - b\nlazy` closes the fence at `- b`)
 - is blank right after an empty item's marker line: closes that item, since an item begins with at most one blank line (`- 1.\n\n      a` makes `a` code in the outer item)
 - holds a `>` or a list marker that opens a container: resets `Paragraph` and `Table` to `None`
