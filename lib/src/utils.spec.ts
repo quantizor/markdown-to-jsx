@@ -1478,6 +1478,12 @@ describe('attributes a DOM setter rejects', () => {
     ).toEqual(['method', 'method', 'property', undefined])
   })
 
+  it('names what Vue would write over the element or its methods', () => {
+    expect(
+      ['insertBefore', 'outerText', 'title', 'mine'].map(u.isLostAsVueProp)
+    ).toEqual([true, true, false, false])
+  })
+
   it('finds no native member without a DOM', () => {
     Reflect.deleteProperty(globalThis, 'HTMLElement')
     expect(u.nativeMember('outerText')).toBe(undefined)
@@ -1490,7 +1496,11 @@ describe('attributes a DOM setter rejects', () => {
     ['x-y', 'my-data', { 'my-data': 'a' }, 'my-data'],
     ['x-y', 'prop:mine', { 'prop:mine': 'a' }, 'prop:mine'],
     ['b', 'outer-text', { 'outer-text': 'a' }, 'outer-text'],
-    ['b', 'outer-text', { is: 'x', 'outer-text': 'a' }, 'attr:outer-text'],
+    ['b', 'outer-text', { is: 'x', 'outer-text': 'a' }, 'outer-text'],
+    ['b', 'is', { is: 'x' }, 'attr:is'],
+    ['b', 'textContent', { textContent: 'a' }, 'attr:textContent'],
+    ['x-y', 'innerText', { innerText: 'a' }, 'attr:innerText'],
+    ['b', 'is', { is: true }, 'bool:is'],
     ['b', 'prop:outerText', { 'prop:outerText': 'a' }, 'attr:outerText'],
     ['b', 'class', { class: 'a', is: 'x' }, 'class'],
     ['a', 'xlink:href', { is: 'x', 'xlink:href': '/u' }, 'xlink:href'],

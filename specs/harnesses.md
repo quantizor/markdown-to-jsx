@@ -36,6 +36,7 @@ Case notes (by `id`):
 - `setext-vs-list-streaming` (#827): rule in specs/parser.md, "Streaming edge".
 - `literal-less-than-streaming`: streaming HTML deferral never truncates a prose comparison; single-line input renders inline in some compilers, so the case asserts the card root's text.
 - `inline-html-edge-spaces` (#904): spaces just inside an inline tag stay, so words do not run together.
+- `attribute-names-that-replace-content`: written as a DOM property, the name replaces the element's children (same section).
 - `attribute-names-a-dom-setter-rejects`, `value-attribute-a-dom-setter-rejects`: a renderer that writes these as DOM properties throws and the whole page is lost (specs/compilers.md, "Attributes a DOM setter rejects").
 
 ## Browser workspace

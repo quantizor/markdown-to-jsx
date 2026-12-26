@@ -606,7 +606,7 @@ describe('attributes a DOM setter rejects', () => {
     Reflect.deleteProperty(globalThis, 'HTMLElement')
   })
 
-  it('has Vue write a method name and a file input value as attributes', async () => {
+  it('has Vue write a native member and a file input value as attributes', async () => {
     Object.defineProperty(globalThis, 'document', {
       configurable: true,
       value: {},
@@ -615,9 +615,9 @@ describe('attributes a DOM setter rejects', () => {
     Reflect.deleteProperty(globalThis, 'document')
     expect(propNames(inDom.compiler(md)).sort()).toEqual([
       '^insertBefore',
+      '^outerText',
       '^value',
       'mine',
-      'outerText',
     ])
   })
 

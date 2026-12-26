@@ -59,9 +59,9 @@ Lookup helpers:
 
 A browser reading HTML only sets attributes. React (hyphenated tags), Solid (a `prop:` name, a hyphenated tag, a tag with `is`), and Vue (any name found on the element) write some names as DOM properties instead, where a setter can throw (`outerText`, `editContext`) or the write can replace a DOM method (`insertBefore`), and one such name loses the whole render. So a written attribute that would reach a native member goes out as an attribute:
 
-- Solid renames it to `attr:`, or `bool:` for a bare name (`solidAttributeName`). A tag with `is` and no hyphen takes every name as an attribute. A hyphenated tag keeps properties the native element does not have, which are the custom element's own. A function value stays as it is, since an `attr:` handler would be its source text.
+- Solid renames it to `attr:`, or `bool:` for a bare name (`solidAttributeName`), and does the same on every tag for `textContent` and `innerText`, which Solid sets as the element's content. `is` itself goes out as an attribute, so Solid never treats a tag without a hyphen as a custom element. A hyphenated tag keeps properties the native element does not have, which are the custom element's own. A function value stays as it is, since an `attr:` handler would be its source text.
 - React lowercases a native property name on a hyphenated tag, which React then finds no property for, and drops a native method name.
-- Vue prefixes a native method name with `^`. Its other property writes are caught by Vue.
+- Vue prefixes a native method name with `^`, and a native property name holding a capital (`outerText`, `textContent`), whose write can replace the element or its content. Lowercase property names (`title`) reflect the attribute, and Vue catches a setter that throws.
 - `value` throws on a file input in all three, and on `meter` or `progress` when it is not a number. Solid and Vue write it as an attribute, and React drops it from a file input, where a browser ignores it.
 - `nativeMember` reads `HTMLElement.prototype`, so with no DOM (server rendering) names stay as written. Props from `overrides` are the developer's and are never renamed.
 

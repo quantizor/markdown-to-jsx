@@ -1026,6 +1026,19 @@ export function nativeMember(name: string): 'method' | 'property' | undefined {
   }
 }
 
+var UPPERCASE_R = /[A-Z]/
+
+export function isLostAsVueProp(name: string): boolean {
+  var member = nativeMember(name)
+  return (
+    member === 'method' ||
+    (member === 'property' &&
+      UPPERCASE_R.test(name) &&
+      name !== 'className' &&
+      name !== 'innerHTML')
+  )
+}
+
 export function isFileInput(
   tag: string,
   props: Record<string, unknown>
@@ -1054,12 +1067,15 @@ export function solidAttributeName(
   name: string,
   props: Record<string, unknown>
 ): string {
+  if (name === 'textContent' || name === 'innerText') {
+    return `attr:${name}`
+  }
   var isNativeTag = tag.indexOf('-') === -1
   if (
     isNativeTag &&
     name !== 'value' &&
-    name.charCodeAt(4) !== $.CHAR_COLON &&
-    !('is' in props)
+    name !== 'is' &&
+    name.charCodeAt(4) !== $.CHAR_COLON
   ) {
     return name
   }
@@ -1072,7 +1088,7 @@ export function solidAttributeName(
   if (isNativeTag) {
     writesProperty =
       isForcedProp ||
-      'is' in props ||
+      written === 'is' ||
       (written === 'value' && valueSetterThrows(tag, props))
   } else {
     writesProperty =

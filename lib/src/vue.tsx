@@ -655,7 +655,7 @@ export function astToJSX(
         if (
           hasDom &&
           typeof finalTag === 'string' &&
-          (util.nativeMember(key) === 'method' ||
+          (util.isLostAsVueProp(key) ||
             (key === 'value' && util.valueSetterThrows(finalTag, vueProps)))
         ) {
           vueProps[`^${key}`] = vueProps[key]

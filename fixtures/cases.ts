@@ -860,6 +860,12 @@ export var CASES: HarnessCase[] = [
     skip: ['native'],
   },
   {
+    id: 'attribute-names-that-replace-content',
+    md: '<x-y textContent="a">kept</x-y>',
+    dom: [{ sel: 'x-y', text: 'kept' }],
+    skip: ['native'],
+  },
+  {
     id: 'value-attribute-a-dom-setter-rejects',
     md: 'a <input type="file" value="x"> <progress value="x"></progress> <meter value="x"></meter>\n\nlast',
     dom: [
