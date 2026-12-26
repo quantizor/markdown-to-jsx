@@ -44,7 +44,7 @@ var HTML_TO_JSX_MAP: Record<string, string> = /* @__PURE__ */ (() => {
 })()
 
 var EMPTY_JSX_PROPS: Record<string, unknown> = {}
-var XML_NAMESPACED_NAME_R = /^(?:xlink|xmlns|xml):./i
+var XML_NAMESPACED_NAME_R = /^(?:xlink|xmlns|xml):[^:]+$/i
 
 export function htmlAttrsToJSXProps(
   attrs: Record<string, unknown> | null | undefined

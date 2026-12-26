@@ -9374,6 +9374,75 @@ describe('markup a browser reads differently from the parser', () => {
   })
 
   it.each([
+    ['<b <x=" onclick=alert(1) ">', '&lt;b &lt;x=" onclick=alert(1) ">'],
+    ['<b a=<i/onclick=alert(1)>', '&lt;b a=&lt;i/onclick=alert(1)>'],
+    ['<b a={<i/onclick=alert(1)}>', '&lt;b a={&lt;i/onclick=alert(1)}>'],
+    ['<b a=<i c=d>', '<b a=<i c=d>'],
+    ['<b a={<i} c=d>', '<b a={<i} c=d>'],
+  ])('reads a tag that starts inside the attributes of %j as a browser would', (raw, screened) => {
+    expect(p.stripDangerousHtml(raw)).toBe(screened)
+  })
+
+  it('leaves no tag opener that is unsafe to start reading at, in any mix of pieces', () => {
+    const pieces = [
+      '<b ',
+      '<iframe a=',
+      '<img/onerror=alert(1)//',
+      '</b ',
+      '<!--',
+      '-->',
+      'a={',
+      '}',
+      'x="',
+      "y='",
+      '\f',
+      '\u00a0',
+      ' onclick=alert(1) ',
+      '>',
+      '<',
+    ]
+    const unsafe: string[] = []
+    for (const a of pieces) {
+      for (const b of pieces) {
+        for (const c of pieces) {
+          for (const d of pieces) {
+            const screened = p.stripDangerousHtml(a + b + c + d)
+            for (
+              let lt = screened.indexOf('<');
+              lt !== -1;
+              lt = screened.indexOf('<', lt + 1)
+            ) {
+              const fromHere = screened.slice(lt)
+              if (p.stripDangerousHtml(fromHere) !== fromHere) {
+                unsafe.push(a + b + c + d)
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(unsafe).toEqual([])
+  })
+
+  it('escapes a tag whose hidden tags cost more to read than its length allows', () => {
+    const dense = `<b ${'<b '.repeat(300)}>`
+    expect(p.stripDangerousHtml(dense)).toBe(dense.replaceAll('<', '&lt;'))
+  })
+
+  it.each([
+    ['<b a={}b=" onclick=alert(1) ">', '&lt;b a={}b=" onclick=alert(1) ">'],
+    ['<b a=\f b=" onclick=alert(1) ">', '&lt;b a=\f b=" onclick=alert(1) ">'],
+    [
+      '<b a=\u00a0 onclick=1 b=" onclick=alert(1) ">',
+      '<b a=\u00a0 b=" onclick=alert(1) ">',
+    ],
+    ['<b a={1}b={2}>', '<b a={1}b={2}>'],
+    ['<b a=1\u00a0 onclick=1 c=2>', '<b a=1\u00a0 c=2>'],
+  ])('ends each value in %j where a browser ends it', (raw, screened) => {
+    expect(p.stripDangerousHtml(raw)).toBe(screened)
+  })
+
+  it.each([
     ['<?php echo 1 ?>', '<?php echo 1 ?>'],
     ['<!DOCTYPE html>', '<!DOCTYPE html>'],
     ['<!a b>', '<!a b>'],

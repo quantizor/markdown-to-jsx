@@ -5585,6 +5585,36 @@ describe('markup a browser reads differently from the parser', () => {
       '<span>p <span x="{a&gt;&lt;img src=x onerror=alert(1)&gt;}">hi</span></span>',
     ],
     ['<pre><Img onclick={alert(1)}', '<pre>&lt;Img onclick={alert(1)}</pre>'],
+    [
+      '<iframe <x=" onclick=alert(1) ">',
+      '&lt;iframe &lt;x=&quot; onclick=alert(1) &quot;&gt;',
+    ],
+    [
+      '<pre><iframe a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre>&lt;iframe a=&lt;img/onerror=alert(1)// src=x&gt;</pre>',
+    ],
+    [
+      '<pre><iframe a={<img/onerror=alert(1)//} src=x></pre>',
+      '<pre>&lt;iframe a={&lt;img/onerror=alert(1)//} src=x&gt;</pre>',
+    ],
+    [
+      '<pre></b <="><c t="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre>&lt;/b &lt;=&quot;&gt;&lt;c t=&quot;&gt; &quot; a=&lt;img/onerror=alert(1)// src=x&gt;</pre>',
+    ],
+    [
+      '<pre><!--<c t="--><b t=" x="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre>&lt;!--&lt;c t=&quot;--&gt;&lt;b t=&quot; x=&quot;&gt; &quot; a=&lt;img/onerror=alert(1)// src=x&gt;</pre>',
+    ],
+    ['<pre><b a=<i c=d></pre>', '<pre><b a=<i c=d></pre>'],
+    [
+      '<pre><b a={}b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a={}b=&quot; onclick=alert(1) &quot;&gt;x&lt;/b&gt;</pre>',
+    ],
+    [
+      '<pre><b a=\f b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a=\f b=&quot; onclick=alert(1) &quot;&gt;x&lt;/b&gt;</pre>',
+    ],
+    ['<pre><b a={1}b={2}>x</b></pre>', '<pre><b a={1}b={2}>x</b></pre>'],
     ['<div>\n<b onclick=alert(1)', '<div>&lt;b onclick=alert(1)</div>'],
     [
       '```x onmouseover="alert(1)"\ny\n```',

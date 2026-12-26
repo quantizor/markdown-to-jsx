@@ -600,8 +600,9 @@ function codeTextIsUnsafe(text: string, options: WriterOptions): boolean {
   if (text.indexOf('<') === -1 && text.indexOf(']') === -1) {
     return false
   }
+  var fenced = `${text}\``
   return (
-    stripDangerousHtml(text, true) !== text ||
+    stripDangerousHtml(fenced, true) !== fenced ||
     (Boolean(options.disableParsingRawHTML) && containsTagfilterTag(text)) ||
     screenRawLinks(text) !== text
   )

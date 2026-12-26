@@ -3567,6 +3567,38 @@ describe('markup a browser reads differently from the parser', () => {
       '<View><Text>&lt;Img onclick={alert(1)}</Text></View>',
     ],
     [
+      '<iframe <x=" onclick=alert(1) ">',
+      '<Text>&lt;iframe &lt;x=" onclick=alert(1) "&gt;</Text>',
+    ],
+    [
+      '<pre><iframe a=<img/onerror=alert(1)// src=x></pre>',
+      '<View><Text>&lt;iframe a=&lt;img/onerror=alert(1)// src=x&gt;</Text></View>',
+    ],
+    [
+      '<pre><iframe a={<img/onerror=alert(1)//} src=x></pre>',
+      '<View><Text>&lt;iframe a={&lt;img/onerror=alert(1)//} src=x&gt;</Text></View>',
+    ],
+    [
+      '<pre></b <="><c t="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<View><Text>&lt;/b &lt;="&gt;&lt;c t="&gt; " a=&lt;img/onerror=alert(1)// src=x&gt;</Text></View>',
+    ],
+    [
+      '<pre><!--<c t="--><b t=" x="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<View><Text>&lt;!--&lt;c t="--&gt;&lt;b t=" x="&gt; " a=&lt;img/onerror=alert(1)// src=x&gt;</Text></View>',
+    ],
+    [
+      '<pre><b a=<i c=d></pre>',
+      '<View><Text>&lt;b a=&lt;i c=d&gt;</Text></View>',
+    ],
+    [
+      '<pre><b a={}b=" onclick=alert(1) ">x</b></pre>',
+      '<View><Text>&lt;b a={}b=" onclick=alert(1) "&gt;x&lt;/b&gt;</Text></View>',
+    ],
+    [
+      '<pre><b a=\f b=" onclick=alert(1) ">x</b></pre>',
+      '<View><Text>&lt;b a=\f b=" onclick=alert(1) "&gt;x&lt;/b&gt;</Text></View>',
+    ],
+    [
       '<div>\n<b onclick=alert(1)',
       '<View><Text>&lt;b onclick=alert(1)</Text></View>',
     ],

@@ -58,6 +58,8 @@ Add a corpus case when each is fixed.
 
 - Raw HTML attributes reach the host page: `<input form="login">` adds a field to a host page form by id, `<button commandfor="d">` or `popovertarget` controls a host dialog or popover by id, a `style` of `position:fixed` over the full viewport covers the page, and under a React 19 client a `<head>` element's attributes land on `document.head` (a singleton). The tagfilter list names tags and cannot express these, so each is a candidate for the attribute screen, and screening them changes published output for content that uses them legitimately.
 
+- Solid sets some written names as DOM properties, and a few of those setters throw (`outerText`, `contentEditable` with an unknown value, the `aria*Elements` family), so `<b prop:contentEditable="x">` or a hyphenated spelling on a tag with `is` makes the client render throw. No script runs. Writing raw HTML attributes through `attr:` would close it, and changes the props a `createElement` caller sees.
+
 ## Performance
 
 - Parse speed depends on what the process parsed before. One copy of the parser parses the stress fixture about 17% slower after parsing `gfm-spec.md` and `markdown-spec.md` than in a fresh process (six processes each way, no overlap), and compile logs tie the slow state to `parseBlocks` keeping optimized code from the earlier inputs. Unmeasured: whether real mixes of documents trigger it or only the synthetic stress fixture. A worker that cycles a corpus of real documents and compares per-document time against fresh processes settles it.

@@ -216,6 +216,24 @@ const FRAGMENTS = [
   'children="x"',
   'children={{"a":1}}',
   "<b y='",
+  '<b <x="',
+  'a=<img/onerror=alert(1)// src=x>',
+  'a={<img/onerror=alert(1)//} src=x>',
+  '</b <="><c t="> "',
+  'a={}b="',
+  'a=\f b="',
+  `a=${NBSP} onclick=alert(1) b="`,
+  '<pre><iframe ',
+  '\n- <pre></pre><\n  img ',
+  '<div><div title="</div>">x</div></div>',
+  '</div <img/onerror=alert(1)// src=x>',
+  'xlink::href="javascript:alert(1)"',
+  'xlink:href:="javascript:alert(1)"',
+  'protocol="javascript:"',
+  'protocol="java&#9;script"',
+  'is="x" inner-h-t-m-l="<img src=x onerror=alert(1)>"',
+  'is="x" form-action="javascript:alert(1)"',
+  '```js is="x" inner-h-t-m-l="<img src=x onerror=alert(1)>"\n',
   "' onclick=alert(1)>",
   '" onclick=alert(1)>',
   '~~ ',
@@ -402,7 +420,9 @@ const URL_ATTRIBUTES = new Set([
   'longdesc',
   'poster',
   'src',
+  'xlink::href',
   'xlink:href',
+  'xlink:href:',
   'xlinkhref',
 ])
 
@@ -416,6 +436,7 @@ const RENDERER_ONLY_PROPS = new Set([
 
 const SOLID_TARGET_PREFIX_R = /^(?:attr|bool|prop):/i
 
+const HYPHENS_R = /-/g
 const URL_REMOVED_R = /[\t\n\r]/g
 const URL_LEADING_R = /^[\0- ]+/
 const DANGEROUS_SCHEME_R = /^(?:javascript|vbscript|data(?!:image)):/i
@@ -557,6 +578,26 @@ function parseAsBrowser(html: string) {
   return parseFragment(html, { scriptingEnabled: true })
 }
 
+const TAG_OPEN_R = /<(?=[a-z])/gi
+const HOSTILE_TAIL = ` " onerror=alert(1) ' onerror=alert(1) >`
+
+function readFromEveryTagOpen(
+  html: string,
+  source: string,
+  registered?: string
+): string | undefined {
+  for (const { index } of html.matchAll(TAG_OPEN_R)) {
+    const inSuffix = readAsBrowser(
+      html.slice(index) + HOSTILE_TAIL,
+      source,
+      registered
+    )
+    if (inSuffix) {
+      return `read from byte ${index}: ${inSuffix}`
+    }
+  }
+}
+
 function readTree(
   tree: TreeNode,
   source: string,
@@ -602,7 +643,11 @@ function readHtmlOutput(
   registered?: string
 ): string | undefined {
   const tree = parseAsBrowser(output)
-  return readTree(tree, source, registered) ?? findInTree(tree, filteredTagOf)
+  return (
+    readTree(tree, source, registered) ??
+    findInTree(tree, filteredTagOf) ??
+    readFromEveryTagOpen(output, source, registered)
+  )
 }
 
 function findPropDanger(tree: unknown, source: string): string | undefined {
@@ -634,7 +679,17 @@ function findPropDanger(tree: unknown, source: string): string | undefined {
     tag !== undefined && (typeof tag !== 'string' || /^[A-Z]/.test(tag))
   for (const name of Object.keys(props)) {
     const value = props[name]
-    const target = name.replace(SOLID_TARGET_PREFIX_R, '').toLowerCase()
+    const target = name
+      .replace(SOLID_TARGET_PREFIX_R, '')
+      .replace(HYPHENS_R, '')
+      .toLowerCase()
+    if (
+      target === 'protocol' &&
+      typeof value === 'string' &&
+      isDangerousUrl(`${value.split(':')[0]}:`)
+    ) {
+      return `prop ${name}=${value}`
+    }
     if (name === 'innerHTML' || name === 'dangerouslySetInnerHTML') {
       const markup =
         name === 'innerHTML'
@@ -642,7 +697,8 @@ function findPropDanger(tree: unknown, source: string): string | undefined {
           : (value as { __html?: unknown } | null)?.__html
       const inMarkup =
         typeof markup === 'string'
-          ? readAsBrowser(markup, source)
+          ? (readAsBrowser(markup, source) ??
+            readFromEveryTagOpen(markup, source))
           : `${name} is not a string`
       if (inMarkup) {
         return inMarkup

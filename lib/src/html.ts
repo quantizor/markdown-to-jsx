@@ -568,7 +568,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
           var body67 =
             ownCloseIdx67 === -1
               ? textContent
-              : textContent.slice(0, ownCloseIdx67)
+              : screenFilteredBody(textContent.slice(0, ownCloseIdx67))
           return `<${tag}${attrsStr}>${body67}</${tag}>`
         }
         var trimmedStart = 0
