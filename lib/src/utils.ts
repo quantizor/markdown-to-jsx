@@ -57,7 +57,7 @@ export function htmlAttrsToJSXProps(
 
   for (var key in attrs) {
     var keyLower = key.toLowerCase()
-    var mappedKey = HTML_TO_JSX_MAP[keyLower]
+    var mappedKey = overrideValue(HTML_TO_JSX_MAP, keyLower)
     if (mappedKey) {
       jsxProps[mappedKey] = attrs[key]
     } else if (
@@ -1005,6 +1005,88 @@ export function isHandlerName(name: string): boolean {
   return (
     (c0 === $.CHAR_o || c0 === $.CHAR_O) && (c1 === $.CHAR_n || c1 === $.CHAR_N)
   )
+}
+
+var SOLID_FORCED_PROP_R = /^prop:/i
+var SOLID_KEPT_NAME_R = /^(?:class(?:Name)?|style|innerHTML|xlink:|xml:)/
+
+export function nativeMember(name: string): 'method' | 'property' | undefined {
+  if (typeof HTMLElement === 'undefined' || !(name in HTMLElement.prototype)) {
+    return
+  }
+  for (
+    var owner: object | null = HTMLElement.prototype;
+    owner !== null;
+    owner = Object.getPrototypeOf(owner)
+  ) {
+    var member = Object.getOwnPropertyDescriptor(owner, name)
+    if (member !== undefined) {
+      return typeof member.value === 'function' ? 'method' : 'property'
+    }
+  }
+}
+
+export function isFileInput(
+  tag: string,
+  props: Record<string, unknown>
+): boolean {
+  return (
+    tag.toLowerCase() === 'input' &&
+    Object.keys(props).some(
+      name =>
+        name.toLowerCase() === 'type' &&
+        String(props[name]).toLowerCase() === 'file'
+    )
+  )
+}
+
+var NUMERIC_VALUE_TAG_R = /^(?:meter|progress)$/i
+
+export function valueSetterThrows(
+  tag: string,
+  props: Record<string, unknown>
+): boolean {
+  return NUMERIC_VALUE_TAG_R.test(tag) || isFileInput(tag, props)
+}
+
+export function solidAttributeName(
+  tag: string,
+  name: string,
+  props: Record<string, unknown>
+): string {
+  var isNativeTag = tag.indexOf('-') === -1
+  if (
+    isNativeTag &&
+    name !== 'value' &&
+    name.charCodeAt(4) !== $.CHAR_COLON &&
+    !('is' in props)
+  ) {
+    return name
+  }
+  var written = name.replace(SOLID_TARGET_PREFIX_R, '')
+  var isForcedProp = written !== name && SOLID_FORCED_PROP_R.test(name)
+  if (SOLID_KEPT_NAME_R.test(written) || typeof props[name] === 'function') {
+    return name
+  }
+  var writesProperty: boolean
+  if (isNativeTag) {
+    writesProperty =
+      isForcedProp ||
+      'is' in props ||
+      (written === 'value' && valueSetterThrows(tag, props))
+  } else {
+    writesProperty =
+      nativeMember(
+        isForcedProp
+          ? written
+          : written
+              .toLowerCase()
+              .replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
+      ) !== undefined
+  }
+  return writesProperty
+    ? `${props[name] === true ? 'bool' : 'attr'}:${written}`
+    : name
 }
 
 export function withoutHandlerSource<Overrides>(

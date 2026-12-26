@@ -55,6 +55,16 @@ Lookup helpers:
 - `isVoidElement` ignores a namespace prefix (`svg:circle` is void); `VOID_ELEMENTS` holds the HTML void elements plus SVG elements written self-closing.
 - `rawOpenTagAttrs(openTag, tagLength)` returns the text of a raw self-closing open tag (`_rawOpen`) between the tag name and its ending (` />`, `/>`, or `>`), leading gap included.
 
+### Attributes a DOM setter rejects
+
+A browser reading HTML only sets attributes. React (hyphenated tags), Solid (a `prop:` name, a hyphenated tag, a tag with `is`), and Vue (any name found on the element) write some names as DOM properties instead, where a setter can throw (`outerText`, `editContext`) or the write can replace a DOM method (`insertBefore`), and one such name loses the whole render. So a written attribute that would reach a native member goes out as an attribute:
+
+- Solid renames it to `attr:`, or `bool:` for a bare name (`solidAttributeName`). A tag with `is` and no hyphen takes every name as an attribute. A hyphenated tag keeps properties the native element does not have, which are the custom element's own. A function value stays as it is, since an `attr:` handler would be its source text.
+- React lowercases a native property name on a hyphenated tag, which React then finds no property for, and drops a native method name.
+- Vue prefixes a native method name with `^`. Its other property writes are caught by Vue.
+- `value` throws on a file input in all three, and on `meter` or `progress` when it is not a number. Solid and Vue write it as an attribute, and React drops it from a file input, where a browser ignores it.
+- `nativeMember` reads `HTMLElement.prototype`, so with no DOM (server rendering) names stay as written. Props from `overrides` are the developer's and are never renamed.
+
 ### Raw HTML re-parse for JSX
 
 Purpose: the react, native, solid, and vue compilers render a verbatim HTML block by parsing its raw source again into nodes.

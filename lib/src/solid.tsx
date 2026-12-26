@@ -611,6 +611,15 @@ export function astToJSX(
         jsxProps[key] = compileHtml(value.trim())
       }
     }
+    if (hasDom && typeof finalTag === 'string') {
+      for (const key of Object.keys(jsxProps)) {
+        const name = util.solidAttributeName(finalTag, key, jsxProps)
+        if (name !== key) {
+          jsxProps[name] = jsxProps[key]
+          delete jsxProps[key]
+        }
+      }
+    }
 
     const mergedClassName =
       util.cx(

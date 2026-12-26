@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { compiler as htmlCompiler } from './html.ts'
 import { compiler as markdownCompiler } from './markdown.ts'
 import { compiler as nativeCompiler } from './native.tsx'
@@ -577,5 +577,69 @@ describe('security sink parity', () => {
     assertNoScriptElement(nativeCompiler(md))
 
     expect(markdownCompiler(md)).toContain('<script>')
+  })
+})
+
+describe('attributes a DOM setter rejects', () => {
+  const md =
+    '<input type="file" value="x"> <x-y outerText="a" insertBefore="b" mine="c">y</x-y>'
+  const propNames = (tree: unknown) =>
+    treeProps(tree)
+      .map(([name]) => name)
+      .filter(name => /value|text|before|mine/i.test(name))
+
+  class FakeElement {
+    get outerText() {
+      return ''
+    }
+    insertBefore() {}
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'HTMLElement', {
+      configurable: true,
+      value: FakeElement,
+    })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'HTMLElement')
+  })
+
+  it('has Vue write a method name and a file input value as attributes', async () => {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {},
+    })
+    const inDom: typeof import('./vue.tsx') = await import(`./vue.tsx?${'dom'}`)
+    Reflect.deleteProperty(globalThis, 'document')
+    expect(propNames(inDom.compiler(md)).sort()).toEqual([
+      '^insertBefore',
+      '^value',
+      'mine',
+      'outerText',
+    ])
+  })
+
+  it('leaves React no property of the element to set', () => {
+    expect(propNames(reactCompiler(md))).toEqual(['outertext', 'mine'])
+  })
+
+  it.each([
+    ['solid', solidCompiler],
+    ['vue', vueCompiler],
+    ['native', nativeCompiler],
+  ] as const)('keeps the names in %s output, which this module loaded without a DOM', (_name, compile) => {
+    expect(propNames(compile(md))).toEqual([
+      'value',
+      'outerText',
+      'insertBefore',
+      'mine',
+    ])
+  })
+
+  it('keeps the names in the string outputs', () => {
+    expect(htmlCompiler(md)).toBe(`<p>${md}</p>`)
+    expect(markdownCompiler(md)).toBe(md)
   })
 })

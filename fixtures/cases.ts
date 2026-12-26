@@ -843,6 +843,32 @@ export var CASES: HarnessCase[] = [
     md: 'a<span> b </span>c\n\nsecond',
     dom: [{ sel: 'p', text: 'a b c' }],
   },
+  {
+    id: 'attribute-names-a-dom-setter-rejects',
+    md: [
+      '<x-y outerText="a" append-child="b" contentEditable="c">one</x-y>',
+      '<b is="x" outer-text="a" edit-context="b">two</b>',
+      '<meter prop:min="a">three</meter>',
+      `${FENCE}js is="x" outer-text="a"\nfour\n${FENCE}`,
+    ].join('\n\n'),
+    dom: [
+      { sel: 'x-y', text: 'one' },
+      { sel: 'b', text: 'two' },
+      { sel: 'meter', text: 'three' },
+      { sel: 'pre code', text: 'four' },
+    ],
+    skip: ['native'],
+  },
+  {
+    id: 'value-attribute-a-dom-setter-rejects',
+    md: 'a <input type="file" value="x"> <progress value="x"></progress> <meter value="x"></meter>\n\nlast',
+    dom: [
+      { sel: 'input', attr: ['type', 'file'] },
+      { sel: 'progress', count: 1 },
+      { sel: 'meter', count: 1 },
+    ],
+    skip: ['native'],
+  },
 ]
 
 export function casesFor(

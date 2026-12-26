@@ -1260,6 +1260,10 @@ export function stripDangerousHtml(
   return safe
 }
 
+export function isSafeHtml(html: string): boolean {
+  return escapeUnsafeTags(html, null) === html
+}
+
 function screenKeep(raw: string): string {
   _keptProps = undefined
   return stripDangerousHtml(raw, undefined, true)
