@@ -1449,3 +1449,72 @@ describe('no runtime remote fetching', () => {
     expect(violations).toEqual([])
   })
 })
+
+describe('attributes a DOM setter rejects', () => {
+  class FakeElement {
+    get outerText() {
+      return ''
+    }
+    get title() {
+      return ''
+    }
+    insertBefore() {}
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'HTMLElement', {
+      configurable: true,
+      value: FakeElement,
+    })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'HTMLElement')
+  })
+
+  it('tells a native method from a native property and any other name', () => {
+    expect(
+      ['insertBefore', 'constructor', 'outerText', 'mine'].map(u.nativeMember)
+    ).toEqual(['method', 'method', 'property', undefined])
+  })
+
+  it('names what Vue would write over the element or its methods', () => {
+    expect(
+      ['insertBefore', 'outerText', 'title', 'mine'].map(u.isLostAsVueProp)
+    ).toEqual([true, true, false, false])
+  })
+
+  it('finds no native member without a DOM', () => {
+    Reflect.deleteProperty(globalThis, 'HTMLElement')
+    expect(u.nativeMember('outerText')).toBe(undefined)
+  })
+
+  it.each([
+    ['x-y', 'outer-text', { 'outer-text': 'a' }, 'attr:outer-text'],
+    ['x-y', 'title', { title: true }, 'bool:title'],
+    ['x-y', 'prop:outerText', { 'prop:outerText': 'a' }, 'attr:outerText'],
+    ['x-y', 'my-data', { 'my-data': 'a' }, 'my-data'],
+    ['x-y', 'prop:mine', { 'prop:mine': 'a' }, 'prop:mine'],
+    ['b', 'outer-text', { 'outer-text': 'a' }, 'outer-text'],
+    ['b', 'outer-text', { is: 'x', 'outer-text': 'a' }, 'outer-text'],
+    ['b', 'is', { is: 'x' }, 'attr:is'],
+    ['b', 'textContent', { textContent: 'a' }, 'attr:textContent'],
+    ['x-y', 'innerText', { innerText: 'a' }, 'attr:innerText'],
+    ['b', 'is', { is: true }, 'bool:is'],
+    ['b', 'prop:outerText', { 'prop:outerText': 'a' }, 'attr:outerText'],
+    ['b', 'class', { class: 'a', is: 'x' }, 'class'],
+    ['a', 'xlink:href', { is: 'x', 'xlink:href': '/u' }, 'xlink:href'],
+    ['b', 'onclick', { is: 'x', onclick: () => {} }, 'onclick'],
+    ['meter', 'value', { value: 'x' }, 'attr:value'],
+    ['input', 'value', { TYPE: 'FILE', value: 'x' }, 'attr:value'],
+    ['input', 'value', { type: 'text', value: 'x' }, 'value'],
+  ])('writes on Solid <%s> the name %j of %j as %j', (tag, name, props, written) => {
+    expect(u.solidAttributeName(tag, name, props)).toBe(written)
+  })
+
+  it('maps an attribute named like an Object member to itself for JSX', () => {
+    expect(Object.entries(u.htmlAttrsToJSXProps({ constructor: 'a' }))).toEqual(
+      [['constructor', 'a']]
+    )
+  })
+})

@@ -211,6 +211,14 @@ const shapes: Array<{
     make: n => `<div>\n<a x="${'<b <c >'.repeat(n)}">`,
     name: 'screen-hidden-tags-closing',
   },
+  {
+    make: n => `<div>\n${`<a ${'<b '.repeat(40)}>`.repeat(n >> 5)}`,
+    name: 'screen-hidden-tags-in-names',
+  },
+  {
+    make: n => `<div>\n<a x=${'<b'.repeat(n)}>`,
+    name: 'screen-hidden-tags-unquoted',
+  },
   { make: n => `<div>\n${'<a b c '.repeat(n)}`, name: 'screen-open-tag-run' },
   {
     make: n => `<div>\n${'<!-- <a x="'.repeat(n)}`,

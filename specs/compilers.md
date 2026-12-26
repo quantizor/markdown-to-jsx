@@ -49,11 +49,21 @@ Lookup helpers:
 ### Raw HTML attributes for JSX
 
 - `HTML_TO_JSX_MAP` maps a lowercase HTML attribute to its JSX prop, each prop past `className` and `htmlFor` being its attribute's camel case; React and React Native use it, Solid and Vue use HTML names. The build keeps it out of the markdown bundle (specs/tooling.md, "Build").
-- `htmlAttrsToJSXProps` maps through the table, turns an `xlink:`, `xml:`, or `xmlns:` name with a character after its colon camel case there (`xml:lang` to `xmlLang`, `xlink:href` to `xlinkHref`), keeps every other name as written (`a:`, `h:ref`), since a browser lowercases a written name and a camel-cased `h:ref` would reach it as an unscreened `href`, and returns the shared `EMPTY_JSX_PROPS` for no attributes; callers spread it, so the shared object is never mutated.
+- `htmlAttrsToJSXProps` maps through the table, turns an `xlink:`, `xml:`, or `xmlns:` name with a character after its only colon camel case there (`xml:lang` to `xmlLang`, `xlink:href` to `xlinkHref`), keeps every other name as written (`a:`, `h:ref`, `xlink::href`, which dropping a colon would turn into a live `xlink:href`), since a browser lowercases a written name and a camel-cased `h:ref` would reach it as an unscreened `href`, and returns the shared `EMPTY_JSX_PROPS` for no attributes; callers spread it, so the shared object is never mutated.
 - `hasContent` is true for a non-empty string, a number, or an element at any array depth; booleans, null, undefined, `''`, and empty arrays hold nothing, as React renders them.
 - `childrenAttrContent(value, ownChildren)` returns a registered tag's `children` attribute as text only when it is a string and the element has no content of its own. The caller passes it as a plain child (never parsed as markdown or HTML), drops `children` from props, and reads it only once the written tag is known, since a void tag takes none.
 - `isVoidElement` ignores a namespace prefix (`svg:circle` is void); `VOID_ELEMENTS` holds the HTML void elements plus SVG elements written self-closing.
 - `rawOpenTagAttrs(openTag, tagLength)` returns the text of a raw self-closing open tag (`_rawOpen`) between the tag name and its ending (` />`, `/>`, or `>`), leading gap included.
+
+### Attributes a DOM setter rejects
+
+A browser reading HTML only sets attributes. React (hyphenated tags), Solid (a `prop:` name, a hyphenated tag, a tag with `is`), and Vue (any name found on the element) write some names as DOM properties instead, where a setter can throw (`outerText`, `editContext`) or the write can replace a DOM method (`insertBefore`), and one such name loses the whole render. So a written attribute that would reach a native member goes out as an attribute:
+
+- Solid renames it to `attr:`, or `bool:` for a bare name (`solidAttributeName`), and does the same on every tag for `textContent` and `innerText`, which Solid sets as the element's content. `is` itself goes out as an attribute, so Solid never treats a tag without a hyphen as a custom element. A hyphenated tag keeps properties the native element does not have, which are the custom element's own. A function value stays as it is, since an `attr:` handler would be its source text.
+- React lowercases a native property name on a hyphenated tag, which React then finds no property for, and drops a native method name.
+- Vue prefixes a native method name with `^`, and a native property name holding a capital (`outerText`, `textContent`), whose write can replace the element or its content. Lowercase property names (`title`) reflect the attribute, and Vue catches a setter that throws.
+- `value` throws on a file input in all three, and on `meter` or `progress` when it is not a number. Solid and Vue write it as an attribute, and React drops it from a file input, where a browser ignores it.
+- `nativeMember` reads `HTMLElement.prototype`, so with no DOM (server rendering) names stay as written. Props from `overrides` are the developer's and are never renamed.
 
 ### Raw HTML re-parse for JSX
 

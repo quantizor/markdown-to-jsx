@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { compiler as htmlCompiler } from './html.ts'
 import { compiler as markdownCompiler } from './markdown.ts'
 import { compiler as nativeCompiler } from './native.tsx'
@@ -382,6 +382,91 @@ describe('a colon inside an attribute name', () => {
   })
 })
 
+describe('an attribute name that reaches the page as another one', () => {
+  const svg = '<svg><a><text>x</text></a></svg>'
+
+  it.each([
+    [
+      '<svg><a xlink::href="javascript:alert(1)"><text>x</text></a></svg>',
+      svg,
+      'href',
+    ],
+    [
+      '<svg><a xlink:href:="javascript:alert(1)"><text>x</text></a></svg>',
+      svg,
+      'href',
+    ],
+    [
+      '<svg><a XLINK:HREF:x="javascript:alert(1)"><text>x</text></a></svg>',
+      svg,
+      'href',
+    ],
+    [
+      '<a href="foo:x" protocol="javascript:">x</a>',
+      '<a href="foo:x">x</a>',
+      'protocol',
+    ],
+    [
+      '<a href="foo:x" prop:Protocol="&#106;avascript">x</a>',
+      '<a href="foo:x">x</a>',
+      'protocol',
+    ],
+    [
+      '<a href="foo:x" protocol="data:image">x</a>',
+      '<a href="foo:x">x</a>',
+      'protocol',
+    ],
+    [
+      '<button is="x" form-action="javascript:alert(1)">x</button>',
+      '<button is="x">x</button>',
+      'action',
+    ],
+    ['<b is="x" prop:inner-html="<i>y</i>">x</b>', '<b is="x">x</b>', 'inner'],
+    ['<b is="x" inner-h-t-m-l="<i>y</i>">x</b>', '<b is="x">x</b>', 'inner'],
+  ])('is gone from %j in every output', (md, screened, target) => {
+    const names = [reactCompiler, solidCompiler, vueCompiler, nativeCompiler]
+      .flatMap(compile => treeProps(compile(md)))
+      .map(([name]) => name.toLowerCase())
+    expect(names.filter(name => name.includes(target))).toEqual([])
+    expect(htmlCompiler(md)).toBe(`<p>${screened}</p>`)
+    expect(markdownCompiler(md)).toBe(screened.replace('<a>', '<a >'))
+  })
+
+  it.each([
+    '<a href="/u" protocol="https">x</a>',
+    '<b a:b:c="d">x</b>',
+    '<b data-inner="d" form-action="/u">x</b>',
+  ])('stays in %j when its value is harmless', md => {
+    expect(htmlCompiler(md)).toBe(`<p>${md}</p>`)
+    expect(markdownCompiler(md)).toBe(md)
+  })
+})
+
+describe('a code fence info string naming a renderer property', () => {
+  const md =
+    '```js is="x" inner-h-t-m-l="y<img src=x onerror=alert(1)>" protocol="javascript:"\nz\n```'
+
+  it.each([
+    ['react', reactCompiler],
+    ['solid', solidCompiler],
+    ['vue', vueCompiler],
+    ['native', nativeCompiler],
+  ] as const)('gives %s output no such prop, with raw HTML parsing off', (_name, compile) => {
+    const names = treeProps(compile(md, { disableParsingRawHTML: true })).map(
+      ([name]) => name
+    )
+    expect(names.filter(name => /inner|protocol/i.test(name))).toEqual([])
+  })
+
+  it('writes neither in the string outputs', () => {
+    const options = { disableParsingRawHTML: true }
+    expect(htmlCompiler(md, options)).toBe(
+      '<pre><code is="x" class="language-js">z</code></pre>'
+    )
+    expect(markdownCompiler(md, options)).toBe('```js\nz\n```')
+  })
+})
+
 describe('a brace array on a component-like tag', () => {
   const md =
     '<svg><a><Anim attributeName={["href"]} to="javascript:alert(1)" begin="0s" /><text>x</text></a></svg>'
@@ -492,5 +577,69 @@ describe('security sink parity', () => {
     assertNoScriptElement(nativeCompiler(md))
 
     expect(markdownCompiler(md)).toContain('<script>')
+  })
+})
+
+describe('attributes a DOM setter rejects', () => {
+  const md =
+    '<input type="file" value="x"> <x-y outerText="a" insertBefore="b" mine="c">y</x-y>'
+  const propNames = (tree: unknown) =>
+    treeProps(tree)
+      .map(([name]) => name)
+      .filter(name => /value|text|before|mine/i.test(name))
+
+  class FakeElement {
+    get outerText() {
+      return ''
+    }
+    insertBefore() {}
+  }
+
+  beforeEach(() => {
+    Object.defineProperty(globalThis, 'HTMLElement', {
+      configurable: true,
+      value: FakeElement,
+    })
+  })
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis, 'HTMLElement')
+  })
+
+  it('has Vue write a native member and a file input value as attributes', async () => {
+    Object.defineProperty(globalThis, 'document', {
+      configurable: true,
+      value: {},
+    })
+    const inDom: typeof import('./vue.tsx') = await import(`./vue.tsx?${'dom'}`)
+    Reflect.deleteProperty(globalThis, 'document')
+    expect(propNames(inDom.compiler(md)).sort()).toEqual([
+      '^insertBefore',
+      '^outerText',
+      '^value',
+      'mine',
+    ])
+  })
+
+  it('leaves React no property of the element to set', () => {
+    expect(propNames(reactCompiler(md))).toEqual(['outertext', 'mine'])
+  })
+
+  it.each([
+    ['solid', solidCompiler],
+    ['vue', vueCompiler],
+    ['native', nativeCompiler],
+  ] as const)('keeps the names in %s output, which this module loaded without a DOM', (_name, compile) => {
+    expect(propNames(compile(md))).toEqual([
+      'value',
+      'outerText',
+      'insertBefore',
+      'mine',
+    ])
+  })
+
+  it('keeps the names in the string outputs', () => {
+    expect(htmlCompiler(md)).toBe(`<p>${md}</p>`)
+    expect(markdownCompiler(md)).toBe(md)
   })
 })

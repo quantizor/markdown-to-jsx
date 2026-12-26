@@ -2,12 +2,12 @@ import { $ } from './constants.ts'
 import {
   indexOfCi,
   isASCIILetter,
+  isSafeHtml,
   isType1Block,
   matchesFolded,
   type ParserInputOptions,
   parseMarkdown,
   parser,
-  stripDangerousHtml,
   TYPE1_TAG_NAMES,
   textAfterRawCloser,
   toParseOptions,
@@ -600,8 +600,9 @@ function codeTextIsUnsafe(text: string, options: WriterOptions): boolean {
   if (text.indexOf('<') === -1 && text.indexOf(']') === -1) {
     return false
   }
+  var endsWithLt = text.charCodeAt(text.length - 1) === $.CHAR_LT
   return (
-    stripDangerousHtml(text, true) !== text ||
+    !isSafeHtml(endsWithLt ? `${text}\`` : text) ||
     (Boolean(options.disableParsingRawHTML) && containsTagfilterTag(text)) ||
     screenRawLinks(text) !== text
   )

@@ -3067,6 +3067,43 @@ describe('markup a browser or downstream renderer reads differently from the par
       'p <span>hi</span>',
     ],
     ['<pre><Img onclick={alert(1)}', '<pre>&lt;Img onclick={alert(1)}'],
+    [
+      '<iframe <x=" onclick=alert(1) ">',
+      '&lt;iframe &lt;x=" onclick=alert(1) ">',
+    ],
+    [
+      '<pre><iframe a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre>&lt;iframe a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    [
+      '<pre><iframe a={<img/onerror=alert(1)//} src=x></pre>',
+      '<pre>&lt;iframe a={&lt;img/onerror=alert(1)//} src=x></pre>',
+    ],
+    [
+      '<pre></b <="><c t="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre></b <=">&lt;c t="> " a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    [
+      '<pre><!--<c t="--><b t=" x="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre><!--&lt;c t="-->&lt;b t=" x="> " a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    ['<pre><b a=<i c=d></pre>', '<pre><b a=<i c=d></pre>'],
+    ['a `<` b', 'a `<` b'],
+    ['```\na <\n```', '```\na <\n```'],
+    [
+      '<pre><b a={}b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a={}b=" onclick=alert(1) ">x</b></pre>',
+    ],
+    [
+      '<pre><b a=\f b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a=\f b=" onclick=alert(1) ">x</b></pre>',
+    ],
+    ['<pre><b a={1}b={2}>x</b></pre>', '<pre><b a={1}b={2}>x</b></pre>'],
+    ['<b a={}b=" onclick=alert(1) ">x</b>', '<b b=" onclick=alert(1) ">x</b>'],
+    [
+      '<b a=\u00a0 onclick=1 b=" onclick=alert(1) ">x</b>',
+      '<b a=\u00a0 b=" onclick=alert(1) ">x</b>',
+    ],
     ['<div>\n<b onclick=alert(1)', '<div>&lt;b onclick=alert(1)'],
     ['```x onmouseover="alert(1)"\ny\n```', '```x\ny\n```'],
     ['```x style="color:red"\ny\n```', '```x\ny\n```'],

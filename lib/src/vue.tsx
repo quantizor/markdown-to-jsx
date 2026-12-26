@@ -24,6 +24,8 @@ export { parser } from './parse.ts'
 export { type MarkdownToJSX, RuleType } from './types.ts'
 export { sanitizer, slugify } from './utils.ts'
 
+const hasDom = typeof document !== 'undefined'
+
 /**
  * Vue injection key for sharing compiler options across Markdown components
  */
@@ -649,6 +651,15 @@ export function astToJSX(
             parse.parseHTMLTag(value, 0))
         ) {
           vueProps[key] = compileHtml(value.trim())
+        }
+        if (
+          hasDom &&
+          typeof finalTag === 'string' &&
+          (util.isLostAsVueProp(key) ||
+            (key === 'value' && util.valueSetterThrows(finalTag, vueProps)))
+        ) {
+          vueProps[`^${key}`] = vueProps[key]
+          delete vueProps[key]
         }
       }
     }

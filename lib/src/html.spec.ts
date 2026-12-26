@@ -3780,6 +3780,74 @@ describe('markup a browser reads differently from the parser', () => {
       '<p>p <span>hi</span></p>',
     ],
     ['<pre><Img onclick={alert(1)}', '<pre>&lt;Img onclick={alert(1)}'],
+    [
+      '<iframe <x=" onclick=alert(1) ">',
+      '&lt;iframe &lt;x=" onclick=alert(1) ">',
+    ],
+    [
+      '<pre><iframe a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre>&lt;iframe a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    [
+      '<pre><iframe a={<img/onerror=alert(1)//} src=x></pre>',
+      '<pre>&lt;iframe a={&lt;img/onerror=alert(1)//} src=x></pre>',
+    ],
+    [
+      '<pre></b <="><c t="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre></b <=">&lt;c t="> " a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    [
+      '<pre><!--<c t="--><b t=" x="> " a=<img/onerror=alert(1)// src=x></pre>',
+      '<pre><!--&lt;c t="-->&lt;b t=" x="> " a=&lt;img/onerror=alert(1)// src=x></pre>',
+    ],
+    ['<pre><b a=<i c=d></pre>', '<pre><b a=<i c=d></pre>'],
+    [
+      '<pre><b a={}b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a={}b=" onclick=alert(1) ">x</b></pre>',
+    ],
+    [
+      '<pre><b a=\f b=" onclick=alert(1) ">x</b></pre>',
+      '<pre>&lt;b a=\f b=" onclick=alert(1) ">x</b></pre>',
+    ],
+    ['<pre><b a={1}b={2}>x</b></pre>', '<pre><b a={1}b={2}>x</b></pre>'],
+    [
+      '<b a={}b=" onclick=alert(1) ">x</b>',
+      '<p><b b=" onclick=alert(1) ">x</b></p>',
+    ],
+    [
+      '<b a=\u00a0 onclick=1 b=" onclick=alert(1) ">x</b>',
+      '<p><b a=\u00a0 b=" onclick=alert(1) ">x</b></p>',
+    ],
+    [
+      '<div><div title="</div>">x</div></div><p>y</p>',
+      '<div><div>&lt;div title="</div><p>y</p></div>',
+    ],
+    [
+      '<b a={ y="}>x</b> "> [x](/onclick=alert(1)//)',
+      '<p><b>x</b> &quot;&gt; <a href="/onclick=alert(1)//">x</a></p>',
+    ],
+    [
+      '<b a={}c=" ><i title=">">x</b> [x](/onclick=alert(1)//)',
+      '<p><b>&quot;&gt;x</b> <a href="/onclick=alert(1)//">x</a></p>',
+    ],
+    [
+      '<b a={ y="} onclick={ "}>x</b> [x](/onclick=alert(1)//)',
+      '<p><b>x</b> <a href="/onclick=alert(1)//">x</a></p>',
+    ],
+    ['<b a={i > 1} c={"d"}>x</b>', '<p><b a={i > 1} c={"d"}>x</b></p>'],
+    [
+      '- <pre>x</pre><\n  img src=x onerror=alert(1)//',
+      '<ul><li><pre>x</pre>&lt;img src=x onerror=alert(1)//</li></ul>',
+    ],
+    [
+      '- <pre>x</style><\n  img src=x onerror=alert(1)//',
+      '<ul><li><pre>x&lt;/style>&lt;img src=x onerror=alert(1)//</li></ul>',
+    ],
+    [
+      '</div <img/onerror=alert(1)// src=x>',
+      '<p>&lt;/div &lt;img/onerror=alert(1)// src=x&gt;</p>',
+    ],
+    ['- <pre>x</pre> 1 < 2', '<ul><li><pre>x</pre> 1 < 2</li></ul>'],
     ['<div>\n<b onclick=alert(1)', '<div>&lt;b onclick=alert(1)'],
     [
       '```x onmouseover="alert(1)"\ny\n```',

@@ -150,7 +150,7 @@ Markdown inside HTML blocks:
 - A tag name is `[a-zA-Z][a-zA-Z0-9-]*`; whitespace must separate it from attributes (`<tag.name>`, `<div<inner>>` are no tags). A quote opens a value only after `=`; an unquoted value is valid; quoted values may hold newlines, `<`, and `>`. An attribute value holding `%` (`width="100%"`) never throws (issue #753).
 - `processHtmlAttributes` reads a brace value: `{[...]}` or `{{...}}` through `JSON.parse`, then `true`/`false`, then `eval` only under `evalUnserializableExpressions`, else the raw string. A failed parse falls through to the next reading.
 - `indexOfCi` takes a lowercase `search` starting with a non-letter (`<`, `</`): the first character is found with an exact-case `indexOf`, and only the rest is case-folded. `matchesFolded` folds ASCII only.
-- Raw HTML screening (`browserTagEnd`, `stripDangerousHtml`, the `content` and `attributeName` rules) is specified in standards/security.md. `stripDangerousHtml` returns the input itself when nothing changed. In `screenRawTags`, `replacement` and `keptReplacement` are reset at the top of every loop iteration, since `var` hoists them out of the loop and a stale value would carry into the next tag.
+- Raw HTML screening (`escapeUnsafeTags`, `stripDangerousHtml`, the `content` and `attributeName` rules) is specified in standards/security.md. `stripDangerousHtml` returns the input itself when nothing changed.
 
 ### Tables
 

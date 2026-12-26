@@ -593,6 +593,30 @@ const getTag = (
   ) as React.ElementType
 }
 
+function withoutThrowingProps(
+  tag: string,
+  props: Record<string, unknown>
+): Record<string, unknown> {
+  if (util.isFileInput(tag, props)) {
+    var { defaultValue: _defaultValue, value: _value, ...safe } = props
+    return safe
+  }
+  if (tag.indexOf('-') === -1) {
+    return props
+  }
+  var attributes: Record<string, unknown> = {}
+  for (var name in props) {
+    var member =
+      name === 'className' || name === 'style'
+        ? undefined
+        : util.nativeMember(name)
+    if (member !== 'method') {
+      attributes[member === undefined ? name : name.toLowerCase()] = props[name]
+    }
+  }
+  return attributes
+}
+
 /**
  * Convert AST nodes to React JSX elements
  *
@@ -705,6 +729,10 @@ export function astToJSX(
         }
       }
       _compilePropsJsx(props)
+      var resolved = getTag(tag, opts.overrides)
+      if (typeof resolved === 'string') {
+        props = withoutThrowingProps(resolved, props)
+      }
     }
     return h(tag, props, ...children)
   }
