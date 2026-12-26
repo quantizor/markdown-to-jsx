@@ -1,5 +1,18 @@
 # markdown-to-jsx
 
+## 9.12.1
+
+### Patch Changes
+
+- 1cf4905: Security: attributes are now checked under the name they end up with on the page. Some unusual spellings were passed along as harmless and then turned into a `javascript:` link (Vue, Solid, Preact, and React rendered on the server) or into live HTML (Solid, including from the text after a code block's language, which `disableParsingRawHTML` didn't cover). If you render markdown from people you don't fully trust, please upgrade.
+
+  Thanks zebbern for the report!
+
+- 1cf4905: A raw HTML attribute the browser refuses to set no longer takes down the whole page. Markdown such as `<input type="file" value="x">` in React, Solid, and Vue, `<progress value="x">` in Solid, `<meter value="x">` in Solid and Vue, and names like `outerText` on custom elements in React and Solid made rendering throw in the browser, and in Vue `<div insertBefore="x">` broke every later update of that content, while `outerText` or `textContent` replaced it. They are now treated the way a browser treats them in plain HTML. An attribute named `constructor` also no longer produces a broken attribute name in React.
+- 1cf4905: Security: untrusted markdown can no longer get script into the page through raw HTML that a browser reads differently from the library, such as a tag tucked inside another tag's attribute or a quote that pairs up in an unexpected place. This affected the React, HTML, Vue, and Solid outputs with default options. Every tag in raw HTML is now checked on its own, so it stays safe no matter where a browser starts reading. If you render markdown from people you don't fully trust, please upgrade.
+
+  Thanks zebbern for the report!
+
 ## 9.12.0
 
 ### Minor Changes
