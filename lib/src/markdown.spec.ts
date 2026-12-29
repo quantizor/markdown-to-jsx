@@ -5335,6 +5335,11 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       '> <script 0=1>x</script>',
       '> <script 0=1>x</script>',
     ],
+    [
+      'blockquote HTML block does not extend past blockquote blank line into malformed inline script',
+      '> <div>\n>\n> a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '> <div></div>\n>\n> a &lt;script 0=1>x</script>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
+    ],
   ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)
   })

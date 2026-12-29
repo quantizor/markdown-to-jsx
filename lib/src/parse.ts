@@ -673,7 +673,15 @@ function runHtml5RawScanner(
       if (atBlockStart && lt >= htmlBlockUntil) {
         var hbEnd = htmlBlockEndAt(text, lt, len)
         if (hbEnd !== -1) {
-          htmlBlockUntil = hbEnd
+          var isContainerLine = lt > refLineStart
+          if (isContainerLine) {
+            var sp = refLineStart
+            while (sp < lt && text.charCodeAt(sp) === $.CHAR_SPACE) {
+              sp++
+            }
+            isContainerLine = sp < lt
+          }
+          htmlBlockUntil = isContainerLine && hbEnd > lineEnd ? lineEnd : hbEnd
         }
       }
     }
