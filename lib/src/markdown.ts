@@ -369,7 +369,7 @@ function compileNode(
       return compileCodeBlock(node, state.options)
 
     case RuleType.codeInline:
-      return compileCodeInline(node, state.options)
+      return compileCodeInline(node, state.options, state)
 
     case RuleType.textFormatted:
       return compileTextFormatted(node, state)
@@ -468,16 +468,26 @@ function compileText(
     return text
   }
   var out = text.replace(TEXT_ESCAPE_R, escapeTextMatch)
-  if (state.hiddenCloser === null && text.indexOf('</') !== -1) {
-    var slashAt = text.indexOf('</')
-    if (
-      isASCIILetter(text.charCodeAt(slashAt + 2)) &&
-      tagGt(text, slashAt + 2, text.length) === -1
-    ) {
-      var textCloser = unclosedTagCloser()
-      if (textCloser === '"' || textCloser === "'") {
-        state.hiddenCloser = textCloser
+  if (state.hiddenCloser === null && text.indexOf('<') !== -1) {
+    var ltPos = text.indexOf('<')
+    while (ltPos !== -1) {
+      var ltNext = ltPos + 1
+      if (text.charCodeAt(ltNext) === $.CHAR_SLASH) {
+        ltNext++
       }
+      if (isASCIILetter(text.charCodeAt(ltNext))) {
+        var ltGt = tagGt(text, ltNext, text.length)
+        if (ltGt === -1) {
+          var textCloser = unclosedTagCloser()
+          if (textCloser === '"' || textCloser === "'") {
+            state.hiddenCloser = textCloser
+          }
+          break
+        }
+        ltPos = text.indexOf('<', ltGt + 1)
+        continue
+      }
+      ltPos = text.indexOf('<', ltPos + 1)
     }
   }
   var mayAutolink =
@@ -719,10 +729,14 @@ function compileCodeBlock(
 
 function compileCodeInline(
   node: MarkdownToJSX.CodeInlineNode,
-  options: WriterOptions
+  options: WriterOptions,
+  state?: CompilerState
 ): string {
   var text = node.text
-  if (codeTextIsUnsafe(text, options)) {
+  if (
+    codeTextIsUnsafe(text, options) ||
+    (state && state.hiddenCloser !== null && text.indexOf('<') !== -1)
+  ) {
     return `<code>${encodeCodeText(text, CODE_SPAN_MARKUP_R)}</code>`
   }
   var longest = 0
@@ -1325,7 +1339,14 @@ function applyHiddenCloser(
     state.hiddenCloser = nextState
     if ((closer === ']]>' || closer === '>') && source.indexOf('<') !== -1) {
       var hiddenRaw = advanceHtmlRawState(source, null)
-      if (hiddenRaw !== null && hiddenRaw !== '-->' && hiddenRaw !== ']]>') {
+      if (
+        hiddenRaw !== null &&
+        hiddenRaw !== '-->' &&
+        hiddenRaw !== ']]>' &&
+        hiddenRaw !== '>' &&
+        hiddenRaw !== '"' &&
+        hiddenRaw !== "'"
+      ) {
         state.hiddenCloser = hiddenRaw
       }
     }
@@ -1832,7 +1853,10 @@ function screenUnendedOpeners(raw: string, state?: CompilerState): string {
                 ((midIsComment || midOpener === '?') && startsWithEscapedLt) ||
                 (midUnclosed &&
                   (startsWithEscapedLt ||
-                    (midOpener === '![cdata[' &&
+                    ((midOpener === '![cdata[' ||
+                      (midIsComment &&
+                        raw.startsWith('<!') &&
+                        isASCIILetter(raw.charCodeAt(2)))) &&
                       raw.indexOf('<', midEnd) !== -1)))
               ) {
                 out += `${raw.slice(copied, at)}&lt;`

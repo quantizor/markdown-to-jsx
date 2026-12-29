@@ -3585,7 +3585,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '&lt;a title="?>&lt;!--\\[^1\\]: ![a]()\n\n</div>',
+      '&lt;a title="?>&lt;!--\\[^1\\]: ![a]()\n\n&lt;/div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
@@ -3885,13 +3885,13 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<!DOCTYPE html><?x > \uFEFF\n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
-      '<!DOCTYPE html>&lt;?x > \uFEFF\n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \uFEFF\n\n\n&lt;a title="?>- &lt;script>f&lt;/script><!-- c -->&lt;img\nsrc=x> onclick=alert(1)',
       'b',
       'script',
     ],
     [
       '<!DOCTYPE html><?x > \n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
-      '<!DOCTYPE html>&lt;?x > \n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \n\n\n&lt;a title="?>- &lt;script>f&lt;/script><!-- c -->&lt;img\nsrc=x> onclick=alert(1)',
       'b',
       'script',
     ],
@@ -5213,7 +5213,7 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
     [
       'comment after htmlBlock in list item stays inline (seed 14)',
       '- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)</title a="`<style>`',
-      '- <b>f</b><!-- c --><img src=x> onclick=alert(1)&lt;/title a="`<style>`',
+      '- <b>f</b><!-- c --><img src=x> onclick=alert(1)&lt;/title a="<code>&lt;style></code>',
     ],
     [
       'unclosed tag before script block neutralizes script opener (seed 17)',
@@ -5269,6 +5269,21 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       'textarea close token inside own title attribute (seed 50)',
       '</div\r>\u2028\n<textarea title="</textarea/">`<style>`',
       '</div>\u2028\n&lt;textarea title="&lt;/textarea/">`&lt;style>`',
+    ],
+    [
+      'unclosed mid-line comment after declaration block (seed 39)',
+      '<!X </script\u2029>[^1]<!-- x><noembed>- <pre>a</pre>\n  <img\n  src=x>" onclick=alert(1)><!--\uFEFF-->',
+      '<!X </script&#8233;>[^1]&lt;!-- x>&lt;noembed>- &lt;pre>a&lt;/pre>\n\n\n&lt;img\n  src=x>" onclick=alert(1)><!--\uFEFF-->',
+    ],
+    [
+      'unclosed quote in opening tag before inline code style tag (seed 44a)',
+      '<pre title="<script>x</script>"><!--\r--><b y=\'`<style>`"',
+      '<pre title="<script>x</script>"><!--\n\n\\-->&lt;b y=\'<code>&lt;style></code>"',
+    ],
+    [
+      'unclosed CDATA inside svg preserved across weaker unclosed declaration (seed 85)',
+      '<svg>\nx\n<![CDATA[><script>alert(1)</script>\n\n<p><!x a\n\n<a href="&#106avascript:alert(1)"><script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script>',
+      '<svg>\nx\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>\n\n\n&lt;p>&lt;!x a\n\n\n&lt;a >&lt;script type="application/json">&lt;!--&lt;script>&lt;/script>&lt;script>alert(1)&lt;/script>-->&lt;/script>',
     ],
   ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)

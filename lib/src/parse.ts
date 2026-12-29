@@ -1294,7 +1294,8 @@ function findHiddenForeignTag(
 function escapeUnsafeTags(
   html: string,
   ownAttrs: Record<string, string> | null,
-  trackUnclosed?: boolean
+  trackUnclosed?: boolean,
+  priorEscaped?: boolean
 ): string {
   var out = ''
   var cursor = 0
@@ -1340,7 +1341,7 @@ function escapeUnsafeTags(
       cursor = next
     } else if (
       trackUnclosed &&
-      cursor > 0 &&
+      (cursor > 0 || priorEscaped) &&
       _unclosedEscapedRawTag === undefined &&
       first === $.CHAR_EXCLAMATION &&
       matchesFolded(html, next, '!--') &&
@@ -4030,7 +4031,7 @@ function applyUnclosedForeign(s: string, p: number, e: number): string {
       }
       if (cdLineEnd > cdAfter) {
         var cdTail = s.slice(cdAfter, cdLineEnd)
-        var cdTailSafe = escapeUnsafeTags(cdTail, null, true)
+        var cdTailSafe = escapeUnsafeTags(cdTail, null, true, true)
         if (cdTailSafe !== cdTail) {
           var tailDelta = cdTailSafe.length - cdTail.length
           s = s.slice(0, cdAfter) + cdTailSafe + s.slice(cdLineEnd)
