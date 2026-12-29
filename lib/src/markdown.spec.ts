@@ -5285,6 +5285,36 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       '<svg>\nx\n<![CDATA[><script>alert(1)</script>\n\n<p><!x a\n\n<a href="&#106avascript:alert(1)"><script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script>',
       '<svg>\nx\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>\n\n\n&lt;p>&lt;!x a\n\n\n&lt;a >&lt;script type="application/json">&lt;!--&lt;script>&lt;/script>&lt;script>alert(1)&lt;/script>-->&lt;/script>',
     ],
+    [
+      'unclosed textarea after CDATA script close neutralizes iframe (seed 59)',
+      '<script></textarea></script\ufeff>\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><textarea><script>alert(1)</script><iframe>',
+      '<script></textarea></script\ufeff>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]><textarea><script>alert(1)</script>&lt;iframe>',
+    ],
+    [
+      'unclosed textarea after svg CDATA neutralizes script (seed 61)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
+    ],
+    [
+      'style inside HTML block neutralizes trailing script (seed 65)',
+      '<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\u000b>\n',
+      '&lt;base &lt;img\nsrc=x\nonerror=alert(1)>`<style>`&lt;script></textarea></script\u000b>\n',
+    ],
+    [
+      'unclosed comment after textarea and fences neutralizes noembed (seed 67)',
+      '<textarea title="</textarea/"><textarea title="<img onerror=1>"><script>alert(1)</script></textarea><div>\n\n```\n```\f\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n<a\rhref="javascript:alert(1)">x</a><!-- x><noembed>',
+      '<textarea title="</textarea/">&lt;textarea title="&lt;img onerror=1>">&lt;script>alert(1)&lt;/script></textarea><div>\n\n````\n```\f\n\n</div>\n\n````\n\n<img src=x>\n\n<a>x</a>&lt;!-- x>&lt;noembed>',
+    ],
+    [
+      'style inside div HTML block neutralizes textarea and script (seed 69a)',
+      '<div <a\thref="javascript:alert(1)">x</a>`<style>`x <textarea a={><script>alert(1)</script>}',
+      '&lt;div &lt;a\thref="javascript:alert(1)">x</a>`<style>`x &lt;textarea a={>&lt;script>alert(1)</script>}',
+    ],
+    [
+      'unclosed script in link-ref-def footnote line neutralizes textarea (seed 69b)',
+      '[^2]: </script\u00a0>[x](\u2029javascript:alert(1))<script></textarea></script\u00a0>\n<textarea title="</textarea/"><a title="><script></textarea></script\u2029>\n',
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n&lt;textarea title="</textarea/">&lt;a title=">&lt;script></textarea></script&#8233;>',
+    ],
   ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)
   })

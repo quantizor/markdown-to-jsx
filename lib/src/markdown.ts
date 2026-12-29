@@ -2,6 +2,7 @@ import { $ } from './constants.ts'
 import {
   _tagGtUnclosedQuote,
   findRawTextClose,
+  getSourceLiveRawMask,
   indexOfCi,
   isASCIILetter,
   isRawTextTag,
@@ -10,6 +11,7 @@ import {
   LT_R,
   MARKUP_LT_R,
   matchesFolded,
+  neutralizeEscalatedRawTags,
   type ParserInputOptions,
   parseMarkdown,
   parser,
@@ -295,6 +297,7 @@ function writeMarkdown(
         : frontmatterContent
   }
 
+  var out = content
   if (state.options.useReferenceLinks && state.references.size > 0) {
     const references = Array.from(state.references.entries())
       .map(([key, { url, title }]) =>
@@ -303,10 +306,15 @@ function writeMarkdown(
           : `[${key}]: ${url}`
       )
       .join('\n')
-    return `${content}\n\n${references}`
+    out = `${content}\n\n${references}`
   }
 
-  return content
+  var allowedMask = getSourceLiveRawMask(ast)
+  if (allowedMask !== undefined && allowedMask !== 0x7f_ff) {
+    out = neutralizeEscalatedRawTags(out, allowedMask, true, 0)
+  }
+
+  return out
 }
 
 function namesAfterRenames(

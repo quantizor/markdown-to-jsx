@@ -10657,4 +10657,71 @@ describe('HTML5 raw-text closer and quote-aware tag-end scanning', () => {
       },
     ])
   })
+
+  it.each([
+    [
+      'unclosed textarea after CDATA script close hides iframe (seed 59)',
+      '<script></textarea></script\ufeff>\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><textarea><script>alert(1)</script><iframe>',
+      5120,
+      '<div>&lt;x><textarea><script>alert(1)</script><iframe></div>',
+      '<div>&lt;x><textarea><script>alert(1)</script><iframe></div>',
+      '<div>&lt;x><iframe></div>',
+      '<div>&lt;x>&lt;iframe></div>',
+    ],
+    [
+      'unclosed textarea after svg CDATA hides script (seed 61)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      4096,
+      '<div>&lt;x><script>alert(1)</script></div>',
+      '<div>&lt;x>&lt;script>alert(1)</script></div>',
+      '<div>&lt;x><textarea>ok</textarea></div>',
+      '<div>&lt;x><textarea>ok</textarea></div>',
+    ],
+    [
+      'style inside HTML block hides script (seed 65)',
+      '<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\u000b>\n',
+      2049,
+      '`<style>`<script>alert(1)</script>',
+      '`<style>`&lt;script>alert(1)</script>',
+      '<style>a</style>',
+      '<style>a</style>',
+    ],
+    [
+      'unclosed comment after textarea and fences hides noembed (seed 67)',
+      '<textarea title="</textarea/"><textarea title="<img onerror=1>"><script>alert(1)</script></textarea><div>\n\n```\n```\f\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n<a\rhref="javascript:alert(1)">x</a><!-- x><noembed>',
+      4096,
+      '<a>x</a>&lt;!-- x><noembed>',
+      '<a>x</a>&lt;!-- x>&lt;noembed>',
+      '<textarea>ok</textarea>',
+      '<textarea>ok</textarea>',
+    ],
+    [
+      'style inside div HTML block hides textarea (seed 69a)',
+      '<div <a\thref="javascript:alert(1)">x</a>`<style>`x <textarea a={><script>alert(1)</script>}',
+      2048,
+      '`<style>`x <textarea a={><script>alert(1)</script>}',
+      '`<style>`x &lt;textarea a={>&lt;script>alert(1)</script>}',
+      '<style>a</style>',
+      '<style>a</style>',
+    ],
+    [
+      'unclosed script in footnote definition hides textarea (seed 69b)',
+      '[^2]: </script\u00a0>[x](\u2029javascript:alert(1))<script></textarea></script\u00a0>\n<textarea title="</textarea/"><a title="><script></textarea></script\u2029>\n',
+      1024,
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n<textarea title="</textarea/">',
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n&lt;textarea title="</textarea/">',
+      '<script>1</script>',
+      '<script>1</script>',
+    ],
+  ])('tracks source live filtered tag mask and neutralizes escalations for %s', (_name, source, expectedMask, sampleA, expectedA, sampleB, expectedB) => {
+    const ast = p.parser(source)
+    const mask = p.getSourceLiveRawMask(ast)
+    expect(mask).toBe(expectedMask)
+    expect(p.neutralizeEscalatedRawTags(sampleA, mask ?? 0, true, 0)).toBe(
+      expectedA
+    )
+    expect(p.neutralizeEscalatedRawTags(sampleB, mask ?? 0, true, 0)).toBe(
+      expectedB
+    )
+  })
 })

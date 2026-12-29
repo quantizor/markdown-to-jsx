@@ -988,80 +988,97 @@ export function astToHTML(
     footnoteFooter += '</footer>'
   }
 
+  var result: string
   if (options.wrapper === null) {
-    return content + footnoteFooter
-  }
+    result = content + footnoteFooter
+  } else {
+    var hasMultipleChildren = nonRefCollectionNodes.length > 1
+    var hasExplicitWrapper = options.wrapper != null
+    var wrapperWasExplicit =
+      hasExplicitWrapper && typeof options.wrapper === 'string'
+    var shouldWrap =
+      options.forceWrapper ||
+      (options.forceInline && hasExplicitWrapper) ||
+      (hasMultipleChildren && hasExplicitWrapper)
 
-  var hasMultipleChildren = nonRefCollectionNodes.length > 1
-  var hasExplicitWrapper = options.wrapper != null
-  var wrapperWasExplicit =
-    hasExplicitWrapper && typeof options.wrapper === 'string'
-  var shouldWrap =
-    options.forceWrapper ||
-    (options.forceInline && hasExplicitWrapper) ||
-    (hasMultipleChildren && hasExplicitWrapper)
-
-  if (!shouldWrap) {
-    return content + footnoteFooter
-  }
-
-  var contentToWrap = content
-  var onlyNode = nonRefCollectionNodes[0]
-  if (
-    (options.forceInline ||
-      (options.forceWrapper &&
-        wrapperWasExplicit &&
-        !options.wrapperWasAutoSet)) &&
-    nonRefCollectionNodes.length === 1 &&
-    onlyNode.type === RuleType.paragraph
-  ) {
-    var paragraphNode = onlyNode
-    if (paragraphNode.children) {
-      var inlineCtx: _Ctx = {
-        ...ctx,
-        refs: Object.create(null),
-        forceInline: true,
-      }
-      contentToWrap = _renderChildren(paragraphNode.children, inlineCtx)
-    }
-  }
-
-  var wrapperTag =
-    typeof options.wrapper === 'string'
-      ? options.wrapper
-      : options.forceInline
-        ? 'span'
-        : 'div'
-
-  var wrapperAttrs = ''
-  if (options.wrapperProps) {
-    var safeWrapperProps = util.withoutHandlerSource(options.wrapperProps)
-    var sanitizedProps: Record<string, unknown> = {}
-    for (var wpKey in safeWrapperProps) {
-      var wpValue = safeWrapperProps[wpKey]
-      if (typeof wpValue === 'string') {
-        var sanitized = sanitize(wpValue, wrapperTag, wpKey)
-        if (sanitized != null) {
-          sanitizedProps[wpKey] = sanitized
+    if (shouldWrap) {
+      var contentToWrap = content
+      var onlyNode = nonRefCollectionNodes[0]
+      if (
+        (options.forceInline ||
+          (options.forceWrapper &&
+            wrapperWasExplicit &&
+            !options.wrapperWasAutoSet)) &&
+        nonRefCollectionNodes.length === 1 &&
+        onlyNode.type === RuleType.paragraph
+      ) {
+        var paragraphNode = onlyNode
+        if (paragraphNode.children) {
+          var inlineCtx: _Ctx = {
+            ...ctx,
+            refs: Object.create(null),
+            forceInline: true,
+          }
+          contentToWrap = _renderChildren(paragraphNode.children, inlineCtx)
         }
-      } else if (wpValue != null) {
-        sanitizedProps[wpKey] = wpValue
       }
+
+      var wrapperTag =
+        typeof options.wrapper === 'string'
+          ? options.wrapper
+          : options.forceInline
+            ? 'span'
+            : 'div'
+
+      var wrapperAttrs = ''
+      if (options.wrapperProps) {
+        var safeWrapperProps = util.withoutHandlerSource(options.wrapperProps)
+        var sanitizedProps: Record<string, unknown> = {}
+        for (var wpKey in safeWrapperProps) {
+          var wpValue = safeWrapperProps[wpKey]
+          if (typeof wpValue === 'string') {
+            var sanitized = sanitize(wpValue, wrapperTag, wpKey)
+            if (sanitized != null) {
+              sanitizedProps[wpKey] = sanitized
+            }
+          } else if (wpValue != null) {
+            sanitizedProps[wpKey] = wpValue
+          }
+        }
+        wrapperAttrs = formatAttributes(sanitizedProps)
+      }
+
+      result =
+        '<' +
+        wrapperTag +
+        wrapperAttrs +
+        '>' +
+        contentToWrap +
+        footnoteFooter +
+        '</' +
+        wrapperTag +
+        '>'
+    } else {
+      result = content + footnoteFooter
     }
-    wrapperAttrs = formatAttributes(sanitizedProps)
   }
 
-  return (
-    '<' +
-    wrapperTag +
-    wrapperAttrs +
-    '>' +
-    contentToWrap +
-    footnoteFooter +
-    '</' +
-    wrapperTag +
-    '>'
-  )
+  if (!ctx.tagfilter) {
+    var allowedMask = parse.getSourceLiveRawMask(nodes)
+    if (allowedMask !== undefined && allowedMask !== 0x7f_ff) {
+      var firstEsc = result.indexOf('&lt;')
+      if (firstEsc !== -1) {
+        result = parse.neutralizeEscalatedRawTags(
+          result,
+          allowedMask,
+          false,
+          firstEsc
+        )
+      }
+    }
+  }
+
+  return result
 }
 
 /**
