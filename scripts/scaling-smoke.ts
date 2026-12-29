@@ -584,6 +584,11 @@ const shapes: Array<{
       `${'<span>x\n'.repeat(n)}<base <img\rsrc=x\ronerror=alert(1)>\`<style>\`<script></textarea></script\u000b>\n`,
     name: 'markdown-raw-scanner-many-inline-tags',
   },
+  {
+    compile: true,
+    make: n => `${'<![CDATA[>\n'.repeat(n)}<script>alert(1)</script>`,
+    name: 'markdown-raw-scanner-unclosed-cdata',
+  },
 ]
 
 function cpuMs(): number {

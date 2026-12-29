@@ -671,7 +671,7 @@ function runHtml5RawScanner(
       }
       atBlockStart = lt <= blockPrefixEnd
       if (atBlockStart && lt >= htmlBlockUntil) {
-        var hbEnd = htmlBlockEndAt(text, refLineStart, len)
+        var hbEnd = htmlBlockEndAt(text, lt, len)
         if (hbEnd !== -1) {
           htmlBlockUntil = hbEnd
         }
@@ -758,7 +758,11 @@ function runHtml5RawScanner(
         foreignDepth === 0 &&
         matchesFolded(text, lt + 2, '[cdata[')
       ) {
-        var cdClose = text.indexOf(']]>', lt + 9)
+        if (nextCdataEnd < lt + 9) {
+          var cde0 = text.indexOf(']]>', lt + 9)
+          nextCdataEnd = cde0 === -1 ? len : cde0
+        }
+        var cdClose = nextCdataEnd === len ? -1 : nextCdataEnd
         var cdFirstGt = findChar(
           text,
           lt + 9,
@@ -938,7 +942,11 @@ function runHtml5RawScanner(
         foreignDepth === 0 &&
         matchesFolded(text, lt + 2, '[cdata[')
       ) {
-        var cdClose = text.indexOf(']]>', lt + 9)
+        if (nextCdataEnd < lt + 9) {
+          var cde0 = text.indexOf(']]>', lt + 9)
+          nextCdataEnd = cde0 === -1 ? len : cde0
+        }
+        var cdClose = nextCdataEnd === len ? -1 : nextCdataEnd
         var cdFirstGt = findChar(
           text,
           lt + 9,
