@@ -64,6 +64,7 @@ Add a corpus case when each is fixed.
 - Input dense in `<?` processing-instruction openers parsed about 12% slower with the table-driven parser than with the parser it replaced, in one paired-gate run. Unmeasured: where the time goes; profile before changing the raw-markup scan.
 - Some existing parse.ts regexes recognize a whole construct (`HTML_BLOCK_ELEMENT_START_R_ATTR`, `CSS_COMMENT_R`, `NUMERIC_ENTITY_R`, the `\s+` replace on `normalizeLabel`'s fallback path for labels with edge spaces, runs of spaces, or other whitespace), which the hot-path regex rule in AGENTS.md now forbids. Audit which run on hot paths and on what input bound, then replace or document each as bounded.
 - `htmlBlock` nodes take several hidden-class shapes, because `makeHtmlNode` builds a shape per optional-field mask. Measure whether one full shape with undefined fields speeds the JSX renderers' HTML paths before changing it.
+- `lib/src/parse.ts` has grown well past the 4,000-line threshold and should be split into cohesive internal modules (such as block scanning, inline scanning, and raw HTML/boundary screening) without adding runtime indirection or hot-path overhead.
 
 ## Tooling
 
