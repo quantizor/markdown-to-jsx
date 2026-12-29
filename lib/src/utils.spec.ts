@@ -1321,49 +1321,18 @@ describe('withoutHandlerSource', () => {
     onerror: true,
   })
   const kept = { href: '/', onClick: fn }
-  function Card() {
-    return null
-  }
-  const resolveTag = (
-    tag: string,
-    overrides: Record<string, unknown> | undefined
-  ): unknown => {
-    const override = u.get(overrides, tag, undefined)
-    if (typeof override === 'function' || typeof override === 'string') {
-      return override
-    }
-    return (override as { component?: unknown } | undefined)?.component || tag
-  }
 
-  it.each([
-    ['a', undefined, kept],
-    ['a', { a: { props: {} } }, kept],
-    ['my-widget', { 'my-widget': Card }, kept],
-    ['Btn', undefined, kept],
-    ['Btn', { Other: Card }, kept],
-    ['Btn', { Btn: 'a' }, kept],
-    ['Btn', { Btn: { component: 'a' } }, kept],
-    ['Btn', { Btn: { props: {} } }, kept],
-    ['Btn', { Btn: Card }, attrs()],
-    ['Btn', { btn: { component: Card } }, attrs()],
-    ['BTN', { Btn: Card }, attrs()],
-  ])('gives the attributes of <%s> with %j as %j when the renderer resolves tags, leaving the node as written', (tag, overrides, expected) => {
+  it('drops every non-function handler attribute and keeps function handlers', () => {
     const own = attrs()
-    expect(u.withoutHandlerSource(tag, own, overrides, resolveTag)).toEqual(
-      expected
-    )
+    expect(u.withoutHandlerSource(own)).toEqual(kept)
     expect(own).toEqual(attrs())
-  })
-
-  it('strips string handlers from a component tag when the renderer only writes elements', () => {
-    expect(u.withoutHandlerSource('Btn', attrs(), { Btn: Card })).toEqual(kept)
   })
 
   it.each([
     ['no handler', { className: 'x', href: '/' }],
     ['no attributes', undefined],
   ])('gives back the same attributes with %s', (_, own) => {
-    expect(u.withoutHandlerSource('a', own, undefined)).toBe(own)
+    expect(u.withoutHandlerSource(own)).toBe(own)
   })
 })
 

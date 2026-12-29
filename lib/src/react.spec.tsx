@@ -4807,7 +4807,7 @@ describe('strips dangerous raw HTML attributes', () => {
         overrides: { MyComponent },
       })
     )
-    expect(root.innerHTML).toBe('<span>string:1,2,3</span>')
+    expect(root.innerHTML).toBe('<span>undefined:1,2,3</span>')
   })
 })
 
@@ -5924,7 +5924,7 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '<p>&lt;a title=&quot;?&gt;</p>',
+      '<div><p>&lt;a title=&quot;?&gt;&lt;!--[^1]: <img alt="a"/></p><div></div></div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
@@ -5932,11 +5932,11 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '- </div x={a ><img src=x onerror=alert(1)>}>    <b onclick=alert(1)>b</b>',
-      '<ul><li><div></div><pre><code class="">&lt;b onclick=alert(1)&gt;b&lt;/b&gt;</code></pre></li></ul>',
+      '<ul><li><div><b>b</b></div></li></ul>',
     ],
     [
       '<div x={a><a title="</textarea>[^1]: ![a](javascript:alert(1))\nprop:innerHTML="x<img src=x onerror=alert(1)>"](onclick={alert(1)}',
-      '<div></div>',
+      '<div x="{a">&lt;a title=&quot;&lt;/textarea&gt;[^1]: <img alt="a"/> prop:innerHTML=&quot;x&lt;img src=x onerror=alert(1)&gt;&quot;](onclick={alert(1)}</div>',
     ],
     [
       '![<!---></span ](javascript:alert(1))>![a"--><img src=x onerror=alert(1)>](/x)',
@@ -6029,6 +6029,18 @@ describe('markup a browser reads differently from the parser', () => {
     [
       '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
       '<link rel="preload" as="image" href="x"/><p>foo ?&gt;- <span>&lt;script&gt;f&lt;/script&gt;</span><img src="x"/> onclick=alert(1)</p>',
+    ],
+    [
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>',
+      '<div><blockquote><div>&lt;title title=&quot;&lt;img onerror=1&gt;&quot;&gt; &lt;/div&gt;</div></blockquote><p>&lt;script&gt;window.__pwned=1&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<a title="x\n\n<script>alert(1)</script>',
+      '<div><div>&lt;a title=&quot;x</div><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
+      '<div><div>&lt;title title=&quot;&lt;img onerror=1&gt;&quot;&gt;</div><p>&lt;/title a=&quot;</p><p>&lt;script&gt;alert(1)&lt;/script&gt;&quot;</p></div>',
     ],
   ])('renders %j as %j with no handler prop', (input, expected) => {
     spyOn(console, 'error').mockImplementation(() => {})
@@ -6152,6 +6164,15 @@ describe('markup a browser reads differently from the parser', () => {
       },
       '<Img></Img>',
       ['onclick=function'],
+    ],
+    [
+      '<div>\n<Btn onClick={() => 1}>x</Btn>\n</div>',
+      {
+        evalUnserializableExpressions: true,
+        overrides: { Btn: { props: {} } },
+      },
+      '<div><Btn>x</Btn></div>',
+      ['onClick=function'],
     ],
   ])('with its options keeps %j and %j as %j with props %j', (input, options, expected, handlers) => {
     spyOn(console, 'error').mockImplementation(() => {})
@@ -6293,12 +6314,12 @@ describe('a capitalized tag an override matches is a component, and every other 
     expect(handlerProps(result)).toEqual([])
   })
 
-  it('keeps the handler of a capitalized tag an override matches as a prop', () => {
+  it('drops the non-function handler of a capitalized tag an override matches', () => {
     const result = compiler('<Btn onClick={go}>x</Btn>', {
       overrides: { Btn: Box },
     })
     expect(renderToStaticMarkup(result)).toBe('<b>x</b>')
-    expect(handlerProps(result)).toEqual(['onClick=string'])
+    expect(handlerProps(result)).toEqual([])
   })
 
   it('gives renderRule the handler of a lowercase tag an override matches, as written', () => {
@@ -6340,14 +6361,12 @@ describe('a capitalized tag an override matches is a component, and every other 
     expect(handlerProps(result)).toEqual([])
   })
 
-  it('passes a capitalized tag its handler string only when an override matches the tag', () => {
+  it('drops a non-function handler string on a capitalized tag even when an override matches the tag', () => {
     const ast: MarkdownToJSX.ASTNode[] = [
       { attrs: { onClick: 'go' }, tag: 'Btn', type: RuleType.htmlSelfClosing },
     ]
     expect(handlerProps(astToJSX(ast))).toEqual([])
-    expect(handlerProps(astToJSX(ast, { overrides: { Btn: Box } }))).toEqual([
-      'onClick=string',
-    ])
+    expect(handlerProps(astToJSX(ast, { overrides: { Btn: Box } }))).toEqual([])
   })
 
   it('passes the attributes of a hand-built code block on without its handler', () => {

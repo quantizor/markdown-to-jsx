@@ -129,7 +129,7 @@ function _selfClosingWithChildren(
   ctx: _Ctx
 ): string {
   var text = util.childrenAttrContent(attrs.children, null)
-  var open = node._rawOpen
+  var open = attrs === node.attrs ? node._rawOpen : undefined
   if (open && text === undefined) {
     return ctx.tagfilter ? util.applyTagFilterToText(open) : open
   }
@@ -149,9 +149,7 @@ function _selfClosingWithChildren(
   } else {
     attrsStr = formatAttributes(
       _mergeAttrs(
-        _withoutChildren(
-          util.withoutHandlerSource(defaultTag, attrs, ctx.overrides)
-        ),
+        _withoutChildren(util.withoutHandlerSource(attrs)),
         overrideProps
       )
     )
@@ -391,7 +389,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
 
     case RuleType.codeBlock: {
       var codeAttrs: Record<string, unknown> =
-        util.withoutHandlerSource('code', node.attrs, ctx.overrides) || {}
+        util.withoutHandlerSource(node.attrs) || {}
       if (node.lang) {
         codeAttrs = { ...codeAttrs }
         var decodedLang = util.decodeEntityReferences(node.lang)
@@ -461,17 +459,21 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       var overrideProps = ctx.hasOverrides
         ? util.getOverrideProps(defaultTag, ctx.overrides)
         : _emptyObj
+      var screenedAttrs = ctx.hasOverrides
+        ? util.screenOverriddenSvgAttrs(
+            htmlNode.attrs,
+            defaultTag,
+            ctx.overrides
+          )
+        : htmlNode.attrs
       var attrsStr: string
-      if (htmlNode._rawAttrs === undefined) {
+      if (
+        htmlNode._rawAttrs === undefined ||
+        screenedAttrs !== htmlNode.attrs
+      ) {
         attrsStr = formatAttributes(
           _mergeAttrs(
-            _withoutChildren(
-              util.withoutHandlerSource(
-                defaultTag,
-                htmlNode.attrs,
-                ctx.overrides
-              )
-            ),
+            _withoutChildren(util.withoutHandlerSource(screenedAttrs)),
             overrideProps
           )
         )
@@ -655,10 +657,20 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       if (scNode._isClosingTag) {
         return scNode._rawClose || `</${scTag}>`
       }
-      if (scNode.attrs !== undefined && scNode.attrs.children !== undefined) {
+      var scScreenedAttrs = ctx.hasOverrides
+        ? util.screenOverriddenSvgAttrs(
+            scNode.attrs,
+            scDefaultTag,
+            ctx.overrides
+          )
+        : scNode.attrs
+      if (
+        scScreenedAttrs !== undefined &&
+        scScreenedAttrs.children !== undefined
+      ) {
         return _selfClosingWithChildren(
           scNode,
-          scNode.attrs,
+          scScreenedAttrs,
           scDefaultTag,
           scTag,
           ctx
@@ -668,7 +680,11 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         ctx.tagfilter &&
         util.shouldFilterTag(scDefaultTag) &&
         util.isRenamedTag(scDefaultTag, scTag)
-      if (scNode._rawOpen && !isRenamedFilteredTag) {
+      if (
+        scNode._rawOpen &&
+        !isRenamedFilteredTag &&
+        scScreenedAttrs === scNode.attrs
+      ) {
         return ctx.tagfilter
           ? util.applyTagFilterToText(scNode._rawOpen)
           : scNode._rawOpen
@@ -677,7 +693,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         ? util.getOverrideProps(scDefaultTag, ctx.overrides)
         : _emptyObj
       var scMergedAttrs = _mergeAttrs(
-        util.withoutHandlerSource(scDefaultTag, scNode.attrs, ctx.overrides),
+        util.withoutHandlerSource(scScreenedAttrs),
         scOverrideProps
       )
       var scAttrsStr = formatAttributes(scMergedAttrs)
@@ -695,7 +711,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         util.sanitizeAndEncodeUrlTarget(
           node.target || '',
           ctx.sanitize,
-          'img',
+          util.svgSlotTag('img', ctx.overrides),
           'src'
         ) || ''
       var imgAttrs: Record<string, unknown> = {

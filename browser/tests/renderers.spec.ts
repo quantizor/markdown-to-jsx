@@ -5,6 +5,10 @@ import {
   type HarnessCase,
 } from '../../fixtures/cases'
 
+declare global {
+  var __pwned: unknown
+}
+
 var RENDERERS = ['react', 'solid', 'vue', 'preact'] as const
 
 var BROWSER_CASES: HarnessCase[] = casesFor('browser')
@@ -95,6 +99,30 @@ for (const renderer of RENDERERS) {
         }
       })
     }
+
+    await test.step('override-spread', async () => {
+      var img = root.locator('[data-override-out] img[data-spread="1"]')
+      await expect.soft(img).toHaveCount(1)
+      var attrs = await img.evaluate(el => {
+        var map: Record<string, string> = {}
+        Array.from(el.attributes)
+          .map(a => a.name)
+          .sort()
+          .forEach(name => {
+            var val = el.getAttribute(name)
+            map[name] = val === null ? '' : val
+          })
+        return map
+      })
+      expect.soft(attrs).toEqual({
+        alt: 'ok',
+        'data-spread': '1',
+        src: 'x',
+      })
+      await img.dispatchEvent('click')
+      var pwned = await page.evaluate(() => globalThis.__pwned)
+      expect.soft(pwned).toBeUndefined()
+    })
 
     expect(errors).toEqual([])
   })

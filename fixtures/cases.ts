@@ -875,6 +875,17 @@ export var CASES: HarnessCase[] = [
     ],
     skip: ['native'],
   },
+  {
+    id: 'unsafe-rawtext-opener-neutralizes-body',
+    options: { tagfilter: false },
+    md: '<textarea 0=1 onclick=1><script>window.__pwned = 1</script></textarea>',
+    dom: [
+      { sel: 'script', absent: true },
+      { sel: '[onclick]', absent: true },
+      { sel: 'textarea', text: '' },
+    ],
+    skip: ['native'],
+  },
 ]
 
 export function casesFor(

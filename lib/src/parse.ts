@@ -36,7 +36,7 @@ export interface ParserInputOptions {
   forceInline?: boolean
   ignoreHTMLBlocks?: boolean
   optimizeForStreaming?: boolean
-  /** A key matches a capitalized tag ignoring case, which then reads `{...}` values as JSX props; a lowercase tag it lists keeps its handler attributes in `attrs`, as written, out of every raw span */
+  /** A key matches a capitalized tag ignoring case, which then reads `{...}` values as JSX props; any tag it lists keeps its handler attributes in `attrs` (dropped before rendering unless evaluated to a function) out of emitted raw spans, and renaming a tag removes any SVG image-slot exemption. */
   overrides?: { [tag: string]: unknown }
   preserveFrontmatter?: boolean
   sanitizer?: (value: string, tag: string, attribute: string) => string | null
@@ -88,6 +88,10 @@ export const UPPERCASE_TAG_R: RegExp = /^<[A-Z]/
 export var TYPE1_TAG_NAMES: string[] = ['pre', 'script', 'style', 'textarea']
 
 var TYPE1_TAGS = new Set(TYPE1_TAG_NAMES)
+var RAW_TEXT_TAGS = wordSet(
+  'iframe noembed noframes noscript plaintext script style textarea title xmp'
+)
+export var MARKUP_LT_R: RegExp = /<(?=[a-zA-Z/!?])/g
 var BLOCK_TAGS = wordSet(
   'address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul'
 )
@@ -104,11 +108,11 @@ var CSS_COMMENT_R = /\/\*[\s\S]*?(?:\*\/|$)/g
 var CSS_ESCAPE_R = /\\(?:([0-9a-f]{1,6})[\t\n\f\r ]?|([\s\S]))/gi
 var CSS_NOISE_R = /[\u0000- "']/g
 var STYLE_XSS_R =
-  /[(,](?:javascript|vbscript|data(?!:image\/)):|expression\(|-moz-binding|(?:^|[;{])behavior:/
+  /[(,](?:javascript|vbscript|data(?!:image\/)):|expression\(|-?moz-?binding:|(?:^|[;{])behavior:/
 var CONTROL_CHARS_R = /[\u0000-\u001F\u007F]/g
 var BRACE_NAME_WRAPPER_R = /[{}"'`]/g
 var NUMERIC_ENTITY_R = /&#(x[0-9a-f]+|[0-9]+);?/gi
-var LT_R = /</g
+export var LT_R: RegExp = /</g
 var HYPHENS_R = /-/g
 var INLINE_REGEX_SCAN_MIN_CHARS = 64
 var LAZY_MARKER = String.fromCharCode($.CHAR_RECORD_SEP)
@@ -194,6 +198,163 @@ function isCF(c: number, mask: number): boolean {
 
 export function isType1Block(tagLower: string): boolean {
   return TYPE1_TAGS.has(tagLower)
+}
+
+export function isRawTextTag(tagLower: string): boolean {
+  return RAW_TEXT_TAGS.has(tagLower)
+}
+
+// biome-ignore lint/suspicious/noConstEnum: the bundler inlines const enum members; a plain const would stay a variable in the minified dist
+const enum ScriptDataState {
+  Normal = 0,
+  Escaped = 1,
+  DoubleEscaped = 2,
+}
+
+export function findRawTextClose(
+  text: string,
+  tagLower: string,
+  from: number
+): number {
+  if (tagLower === 'plaintext') {
+    return -1
+  }
+  var len = text.length
+  if (tagLower === 'script') {
+    var state = ScriptDataState.Normal
+    var i = from
+    var nextLt = -2
+    var nextDash = -2
+    while (i < len) {
+      if (state === ScriptDataState.Normal) {
+        if (nextLt < i) {
+          nextLt = findChar(text, i, len, $.CHAR_LT)
+        }
+        if (nextLt === -1) {
+          return -1
+        }
+        i = nextLt
+        if (text.startsWith('<!--', i)) {
+          if (text.startsWith('-->', i + 2)) {
+            i += 5
+          } else if (text.startsWith('--->', i + 2)) {
+            i += 6
+          } else {
+            state = ScriptDataState.Escaped
+            i += 4
+          }
+        } else if (
+          text.charCodeAt(i + 1) === $.CHAR_SLASH &&
+          matchesFolded(text, i + 2, 'script') &&
+          i + 8 < len &&
+          isCF(text.charCodeAt(i + 8), F.ASCII_WS | F.SLASH_GT)
+        ) {
+          return i
+        } else {
+          i++
+        }
+      } else {
+        if (nextLt < i) {
+          nextLt = findChar(text, i, len, $.CHAR_LT)
+        }
+        if (nextDash < i) {
+          nextDash = findChar(text, i, len, $.CHAR_DASH)
+        }
+        if (nextLt === -1 && nextDash === -1) {
+          return -1
+        }
+        if (nextDash !== -1 && (nextLt === -1 || nextDash < nextLt)) {
+          i = nextDash
+          if (text.startsWith('-->', i)) {
+            state = ScriptDataState.Normal
+            i += 3
+          } else {
+            i++
+          }
+        } else {
+          i = nextLt
+          if (
+            text.charCodeAt(i + 1) === $.CHAR_SLASH &&
+            matchesFolded(text, i + 2, 'script') &&
+            i + 8 < len &&
+            isCF(text.charCodeAt(i + 8), F.ASCII_WS | F.SLASH_GT)
+          ) {
+            if (state === ScriptDataState.Escaped) {
+              return i
+            }
+            state = ScriptDataState.Escaped
+            i += 9
+          } else if (
+            state === ScriptDataState.Escaped &&
+            matchesFolded(text, i + 1, 'script') &&
+            i + 7 < len &&
+            isCF(text.charCodeAt(i + 7), F.ASCII_WS | F.SLASH_GT)
+          ) {
+            state = ScriptDataState.DoubleEscaped
+            i += 8
+          } else {
+            i++
+          }
+        }
+      }
+    }
+    return -1
+  }
+  var close = `</${tagLower}`
+  var closeLen = close.length
+  var at = indexOfCi(text, close, from, len)
+  while (at !== -1) {
+    var afterPos = at + closeLen
+    if (
+      afterPos < len &&
+      isCF(text.charCodeAt(afterPos), F.ASCII_WS | F.SLASH_GT)
+    ) {
+      return at
+    }
+    at = indexOfCi(text, close, afterPos, len)
+  }
+  return -1
+}
+
+export var _tagGtUnclosedQuote = 0
+
+export function tagGt(s: string, from: number, len: number): number {
+  _tagGtUnclosedQuote = 0
+  var i = from
+  while (i < len) {
+    var c = s.charCodeAt(i)
+    if (c === $.CHAR_GT) {
+      return i
+    }
+    if (c === $.CHAR_SLASH || isCF(c, F.ASCII_WS)) {
+      i++
+      continue
+    }
+    i = scanUntil(s, i + 1, len, F.ASCII_WS | F.SLASH_GT | F.EQ_GT)
+    i = skipMask(s, i, len, F.ASCII_WS)
+    if (s.charCodeAt(i) !== $.CHAR_EQ) {
+      continue
+    }
+    i = skipMask(s, i + 1, len, F.ASCII_WS)
+    c = s.charCodeAt(i)
+    if (c === $.CHAR_DOUBLE_QUOTE || c === $.CHAR_SINGLE_QUOTE) {
+      i = findChar(s, i + 1, len, c)
+      if (i === -1) {
+        _tagGtUnclosedQuote = c
+        return -1
+      }
+      i++
+    } else {
+      while (
+        i < len &&
+        s.charCodeAt(i) !== $.CHAR_GT &&
+        !isCF(s.charCodeAt(i), F.ASCII_WS)
+      ) {
+        i++
+      }
+    }
+  }
+  return -1
 }
 
 function matchType1At(s: string, at: number, isClose: boolean): boolean {
@@ -647,6 +808,63 @@ function isUnsafeStyle(value: string): boolean {
   )
 }
 
+function isUnsafeBraceStyle(parsed: unknown): boolean {
+  if (typeof parsed === 'string') {
+    return isUnsafeStyle(parsed)
+  }
+  if (Array.isArray(parsed)) {
+    for (var i = 0; i < parsed.length; i++) {
+      if (isUnsafeBraceStyle(parsed[i])) {
+        return true
+      }
+    }
+    return false
+  }
+  if (parsed !== null && typeof parsed === 'object') {
+    var record = parsed as Record<string, unknown>
+    for (var k in record) {
+      var val = record[k]
+      if (typeof val === 'string') {
+        if (isUnsafeStyle(`${k}:${val}`)) {
+          return true
+        }
+      } else if (
+        val !== null &&
+        typeof val === 'object' &&
+        isUnsafeBraceStyle(val)
+      ) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function unwrapBraceValue(value: string): string {
+  var end =
+    value.length >= 2 &&
+    value.charCodeAt(value.length - 1) === $.CHAR_BRACE_CLOSE
+      ? value.length - 1
+      : value.length
+  var from = skipMask(value, 1, end, F.ASCII_WS)
+  var to = end
+  while (to > from && isCF(value.charCodeAt(to - 1), F.ASCII_WS)) {
+    to--
+  }
+  if (to - from >= 2) {
+    var first = value.charCodeAt(from)
+    if (
+      (first === $.CHAR_DOUBLE_QUOTE ||
+        first === $.CHAR_SINGLE_QUOTE ||
+        first === $.CHAR_BACKTICK) &&
+      value.charCodeAt(to - 1) === first
+    ) {
+      return value.slice(from + 1, to - 1)
+    }
+  }
+  return value.slice(from, to)
+}
+
 function decodeCssEscape(
   _: string,
   hex: string | undefined,
@@ -705,11 +923,9 @@ function isDangerousAttr(
   quiet?: boolean,
   tag?: string
 ): boolean {
-  if (
-    name.charCodeAt(4) === $.CHAR_COLON &&
-    util.SOLID_TARGET_PREFIX_R.test(name)
-  ) {
-    return isDangerousAttr(name.slice(5), value, isComponent, quiet, tag)
+  var stripped = util.stripSolidPrefix(name)
+  if (stripped !== name) {
+    return isDangerousAttr(stripped, value, isComponent, quiet, tag)
   }
   var lower = name.toLowerCase().replace(HYPHENS_R, '')
   if (RENDERER_ONLY_ATTRS.has(lower)) {
@@ -720,10 +936,26 @@ function isDangerousAttr(
   }
   var isUrlBearing = isUrlBearingName(lower)
   var isPropBrace = isComponent && value.charCodeAt(0) === $.CHAR_BRACE_OPEN
-  if (isPropBrace && value.charCodeAt(1) === $.CHAR_BRACKET_OPEN) {
-    var items = braceArray(value)
-    if (items) {
-      return isDangerousAttr(name, String(items), isComponent, quiet, tag)
+  if (lower === 'style') {
+    if (isUnsafeStyle(value)) {
+      return true
+    }
+    if (isPropBrace && isBraceObj(value)) {
+      try {
+        return isUnsafeBraceStyle(JSON.parse(value.slice(1, -1)))
+      } catch {
+        return false
+      }
+    }
+    return false
+  }
+  if (isPropBrace) {
+    var braceInner = skipMask(value, 1, value.length, F.ASCII_WS)
+    if (value.charCodeAt(braceInner) === $.CHAR_BRACKET_OPEN) {
+      var items = braceArray(value)
+      if (items) {
+        return isDangerousAttr(name, String(items), isComponent, quiet, tag)
+      }
     }
   }
   if (lower === 'attributename') {
@@ -738,21 +970,18 @@ function isDangerousAttr(
       .split(':')
       .some(part => URL_BEARING_ATTRS.has(part) || part.slice(0, 2) === 'on')
   }
-  if (
-    isPropBrace &&
-    !util.isHandlerName(name) &&
-    (!isUrlBearing || isBraceObj(value))
-  ) {
-    return false
-  }
   if (util.isHandlerName(name)) {
-    return !(isComponent && value === '')
-  }
-  if (lower === 'style') {
-    return isUnsafeStyle(value)
+    return true
   }
   if (isUrlBearing || lower === 'content') {
-    var decoded = decodeNumericEntities(util.decodeEntityReferences(value))
+    if (isPropBrace && isBraceObj(value)) {
+      return false
+    }
+    var candidate =
+      value.charCodeAt(0) === $.CHAR_BRACE_OPEN
+        ? unwrapBraceValue(value)
+        : value
+    var decoded = decodeNumericEntities(util.decodeEntityReferences(candidate))
     var delay = decoded.charCodeAt(
       skipMask(decoded, 0, decoded.length, F.ASCII_WS)
     )
@@ -769,11 +998,15 @@ function isDangerousAttr(
     if (lower === 'protocol') {
       decoded = `${decoded.replace(BRACE_NAME_WRAPPER_R, '').split(':')[0]}:`
     }
-    if (isUnsafeUrl(decoded, quiet, tag, lower)) {
+    var effectiveTag = util.svgSlotTag(tag, _parseOptionsForTags?.overrides)
+    if (isUnsafeUrl(decoded, quiet, effectiveTag, lower)) {
       return true
     }
     var normalized = decoded.replace(CONTROL_CHARS_R, '')
-    return normalized !== decoded && isUnsafeUrl(normalized, quiet, tag, lower)
+    return (
+      normalized !== decoded &&
+      isUnsafeUrl(normalized, quiet, effectiveTag, lower)
+    )
   }
   return false
 }
@@ -824,6 +1057,28 @@ function buildSafeRawAttrs(
 var HIDDEN_TAG_READ_LIMIT = 1024
 var HIDDEN_READ_BYTES_PER_TAG_BYTE = 4
 var _browserTagUnsafe = false
+var _browserTagClosedGt = false
+var _browserTagUnclosedQuote = 0
+var _unclosedEscapedRawTag: string | undefined
+var _unclosedEscapedForeign: 'svg' | 'math' | undefined
+var _inParseMarkdown = false
+var _braceMatchSrc: string | null = null
+var _braceMatchMap: Map<number, number> | null = null
+var _failedBraceSrc: string | null = null
+var _failedBraceOffsets: Set<number> | null = null
+
+function recordFailedBrace(source: string, offsets: number[] | null): void {
+  if (offsets === null) {
+    return
+  }
+  if (_failedBraceSrc !== source || _failedBraceOffsets === null) {
+    _failedBraceSrc = source
+    _failedBraceOffsets = new Set()
+  }
+  for (var k = 0; k < offsets.length; k++) {
+    _failedBraceOffsets.add(offsets[k])
+  }
+}
 
 function readBrowserTag(
   html: string,
@@ -834,9 +1089,12 @@ function readBrowserTag(
   var i = scanUntil(html, lt + 2, len, F.ASCII_WS | F.SLASH_GT)
   var tagName = html.slice(lt + 1, i)
   _browserTagUnsafe = false
+  _browserTagClosedGt = false
+  _browserTagUnclosedQuote = 0
   while (i < len) {
     var c = html.charCodeAt(i)
     if (c === $.CHAR_GT) {
+      _browserTagClosedGt = true
       return i + 1
     }
     if (isCF(c, F.ASCII_WS) || c === $.CHAR_SLASH) {
@@ -855,7 +1113,12 @@ function readBrowserTag(
       if (quote === $.CHAR_DOUBLE_QUOTE || quote === $.CHAR_SINGLE_QUOTE) {
         valueStart = ++i
         var qEnd = findChar(html, i, len, quote)
-        i = qEnd === -1 ? len : qEnd
+        if (qEnd === -1) {
+          _browserTagUnclosedQuote = quote
+          _browserTagUnsafe = true
+          return len
+        }
+        i = qEnd
         value = html.slice(valueStart, i)
         i++
       } else {
@@ -888,6 +1151,9 @@ function browserTagEnd(
   ownAttrs: Record<string, string> | null
 ): number {
   var end = readBrowserTag(html, lt, html.length, ownAttrs)
+  var closedGt = _browserTagClosedGt
+  var unclosedQuote = _browserTagUnclosedQuote
+  var outerInvalid: boolean | undefined
   var budget =
     HIDDEN_TAG_READ_LIMIT + HIDDEN_READ_BYTES_PER_TAG_BYTE * (end - lt)
   for (
@@ -903,22 +1169,141 @@ function browserTagEnd(
           Math.min(end, hidden + Math.min(HIDDEN_TAG_READ_LIMIT, budget)),
           null
         ) - hidden
+      if (!_browserTagUnsafe) {
+        var nameEnd = scanUntil(html, hidden + 2, end, F.ASCII_WS | F.SLASH_GT)
+        var nameLen = nameEnd - (hidden + 1)
+        if (
+          nameLen >= 3 &&
+          nameLen <= 9 &&
+          RAW_TEXT_TAGS.has(html.slice(hidden + 1, nameEnd).toLowerCase())
+        ) {
+          if (outerInvalid === undefined) {
+            outerInvalid = __parseHtmlTag(html, lt, true, true) === null
+          }
+          if (outerInvalid) {
+            _browserTagUnsafe = true
+          }
+        }
+      }
     }
   }
+  _browserTagClosedGt = closedGt
+  _browserTagUnclosedQuote = unclosedQuote
   return end
+}
+
+function unclosedQuoteToken(quote: number): string {
+  return quote === $.CHAR_DOUBLE_QUOTE
+    ? '"'
+    : quote === $.CHAR_SINGLE_QUOTE
+      ? "'"
+      : '>'
 }
 
 function escapeUnsafeTags(
   html: string,
-  ownAttrs: Record<string, string> | null
+  ownAttrs: Record<string, string> | null,
+  trackUnclosed?: boolean
 ): string {
   var out = ''
   var cursor = 0
+  var cdataForeignEnd = 0
+  if (_unclosedEscapedForeign !== undefined) {
+    var activeForeignClose = findRawTextClose(html, _unclosedEscapedForeign, 0)
+    if (activeForeignClose === -1) {
+      cdataForeignEnd = html.length
+    } else {
+      cdataForeignEnd = activeForeignClose
+      if (
+        trackUnclosed &&
+        tagGt(
+          html,
+          activeForeignClose + _unclosedEscapedForeign.length + 2,
+          html.length
+        ) !== -1
+      ) {
+        _unclosedEscapedForeign = undefined
+      }
+    }
+  }
+  var closeScannedEnd = 0
   var lt = html.indexOf('<')
   while (lt !== -1) {
     var next = lt + 1
     var first = html.charCodeAt(next)
-    if (isASCIILetter(first)) {
+    if (
+      first === $.CHAR_EXCLAMATION &&
+      lt < cdataForeignEnd &&
+      matchesFolded(html, next, '![cdata[')
+    ) {
+      var cdataEnd = html.indexOf(']]>', lt + 9)
+      if (cdataEnd === -1) {
+        next = html.length
+        if (trackUnclosed) {
+          _unclosedEscapedRawTag = '![cdata['
+        }
+      } else {
+        next = cdataEnd + 3
+      }
+      out += html.slice(cursor, lt) + html.slice(lt, next).replace(LT_R, '&lt;')
+      cursor = next
+    } else if (
+      first === $.CHAR_SLASH &&
+      lt >= closeScannedEnd &&
+      isASCIILetter(html.charCodeAt(next + 1))
+    ) {
+      var closeNameEnd = scanUntil(
+        html,
+        next + 1,
+        html.length,
+        F.ASCII_WS | F.SLASH_GT
+      )
+      if (
+        closeNameEnd < html.length &&
+        html.charCodeAt(closeNameEnd) !== $.CHAR_GT
+      ) {
+        var closeEndGt = tagGt(html, closeNameEnd, html.length)
+        var closeStop = closeEndGt === -1 ? html.length : closeEndGt + 1
+        var closeSpanEnd = closeEndGt === -1 ? html.length : closeEndGt
+        if (closeStop > closeScannedEnd) {
+          closeScannedEnd = closeStop
+        }
+        var innerLt = html.indexOf('<', closeNameEnd)
+        var hasUnsafeHidden = false
+        while (innerLt !== -1 && innerLt < closeSpanEnd) {
+          if (isASCIILetter(html.charCodeAt(innerLt + 1))) {
+            var hiddenNameEnd = scanUntil(
+              html,
+              innerLt + 2,
+              closeSpanEnd,
+              F.ASCII_WS | F.SLASH_GT
+            )
+            var hiddenNameLen = hiddenNameEnd - (innerLt + 1)
+            if (
+              hiddenNameLen >= 3 &&
+              hiddenNameLen <= 9 &&
+              RAW_TEXT_TAGS.has(
+                html.slice(innerLt + 1, hiddenNameEnd).toLowerCase()
+              )
+            ) {
+              hasUnsafeHidden = true
+              break
+            }
+          }
+          innerLt = html.indexOf('<', innerLt + 1)
+        }
+        if (hasUnsafeHidden) {
+          if (closeEndGt === -1 && trackUnclosed) {
+            _unclosedEscapedRawTag = unclosedQuoteToken(_tagGtUnclosedQuote)
+          }
+          out +=
+            html.slice(cursor, lt) +
+            html.slice(lt, closeStop).replace(LT_R, '&lt;')
+          cursor = closeStop
+          next = closeStop
+        }
+      }
+    } else if (isASCIILetter(first)) {
       next = bareTagEnd(html, lt)
       if (next === -1) {
         var own = ownAttrs
@@ -928,6 +1313,75 @@ function escapeUnsafeTags(
         }
         next = browserTagEnd(html, lt, own)
         if (_browserTagUnsafe) {
+          if (lt < closeScannedEnd && next > closeScannedEnd) {
+            var savedCrossClosedGt = _browserTagClosedGt
+            var savedCrossQuote = _browserTagUnclosedQuote
+            var crossLt = html.indexOf('<', closeScannedEnd)
+            while (crossLt !== -1 && crossLt < next) {
+              if (isASCIILetter(html.charCodeAt(crossLt + 1))) {
+                var crossEnd = readBrowserTag(html, crossLt, html.length, null)
+                if (crossEnd > next) {
+                  next = crossEnd
+                  savedCrossClosedGt = _browserTagClosedGt
+                  savedCrossQuote = _browserTagUnclosedQuote
+                }
+                crossLt = html.indexOf('<', crossEnd)
+              } else {
+                crossLt = html.indexOf('<', crossLt + 1)
+              }
+            }
+            _browserTagClosedGt = savedCrossClosedGt
+            _browserTagUnclosedQuote = savedCrossQuote
+          }
+          if (_browserTagClosedGt) {
+            var rawTag = html
+              .slice(
+                lt + 1,
+                scanUntil(html, lt + 2, next, F.ASCII_WS | F.SLASH_GT)
+              )
+              .toLowerCase()
+            if (RAW_TEXT_TAGS.has(rawTag)) {
+              var closeAt = findRawTextClose(html, rawTag, next)
+              if (closeAt === -1) {
+                next = html.length
+                if (trackUnclosed) {
+                  _unclosedEscapedRawTag = rawTag
+                }
+              } else {
+                var closeGt = tagGt(
+                  html,
+                  closeAt + rawTag.length + 2,
+                  html.length
+                )
+                if (closeGt === -1) {
+                  next = html.length
+                  if (trackUnclosed) {
+                    _unclosedEscapedRawTag =
+                      unclosedQuoteToken(_tagGtUnclosedQuote)
+                  }
+                } else {
+                  next = closeGt + 1
+                }
+              }
+            } else if (
+              (rawTag === 'svg' || rawTag === 'math') &&
+              next >= cdataForeignEnd
+            ) {
+              var foreignClose = findRawTextClose(html, rawTag, next)
+              if (foreignClose === -1) {
+                cdataForeignEnd = html.length
+                if (trackUnclosed) {
+                  _unclosedEscapedForeign = rawTag
+                }
+              } else {
+                cdataForeignEnd = foreignClose
+              }
+            }
+          } else if (trackUnclosed) {
+            _unclosedEscapedRawTag = unclosedQuoteToken(
+              _browserTagUnclosedQuote
+            )
+          }
           out +=
             html.slice(cursor, lt) + html.slice(lt, next).replace(LT_R, '&lt;')
           cursor = next
@@ -985,11 +1439,52 @@ interface ParsedHtmlTag {
   _wsBefore: string
 }
 
+function buildBraceMatchMap(source: string): Map<number, number> {
+  var map = new Map<number, number>()
+  var opens: number[] = []
+  var dirty: number[] = []
+  var len = source.length
+  for (var i = 0; i < len; i++) {
+    var c = source.charCodeAt(i)
+    if (c === $.CHAR_BRACE_OPEN) {
+      opens.push(i)
+      dirty.push(0)
+    } else if (c === $.CHAR_BRACE_CLOSE) {
+      var top = opens.length - 1
+      if (top >= 0) {
+        var openAt = opens[top]
+        var isDirty = dirty[top]
+        opens.length = top
+        dirty.length = top
+        map.set(openAt, isDirty ? -(i + 1) : i + 1)
+        if (isDirty && top > 0) {
+          dirty[top - 1] = 1
+        }
+      }
+    } else if (
+      opens.length > 0 &&
+      dirty[opens.length - 1] === 0 &&
+      (isCF(c, F.ASCII_WS) ||
+        c === $.CHAR_LT ||
+        c === $.CHAR_GT ||
+        c === $.CHAR_DOUBLE_QUOTE ||
+        c === $.CHAR_SINGLE_QUOTE)
+    ) {
+      dirty[opens.length - 1] = 1
+    }
+  }
+  for (var k = 0; k < opens.length; k++) {
+    map.set(opens[k], 0)
+  }
+  return map
+}
+
 function __parseHtmlTag(
   source: string,
   pos: number,
   quiet?: boolean,
-  forRawScreen?: boolean
+  forRawScreen?: boolean,
+  noBrace?: boolean
 ): ParsedHtmlTag | null {
   if (source.charCodeAt(pos) !== $.CHAR_LT) {
     return null
@@ -1021,6 +1516,8 @@ function __parseHtmlTag(
   var dangerSpans: number[] | null = null
   var readSpans: number[] | null = null
   var keptPropStarts: number[] | undefined
+  var tookBrace = false
+  var braceAttrStarts: number[] | null = null
 
   while ((i = skipMask(source, i, len, F.WSNL)) < len) {
     var c = source.charCodeAt(i)
@@ -1075,18 +1572,33 @@ function __parseHtmlTag(
     }
 
     var attrStart = i
+    if (
+      !noBrace &&
+      _failedBraceSrc === source &&
+      _failedBraceOffsets?.has(attrStart)
+    ) {
+      recordFailedBrace(source, braceAttrStarts)
+      return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+    }
+    if (tookBrace) {
+      ;(braceAttrStarts || (braceAttrStarts = [])).push(attrStart)
+    }
     if (!isASCIILetter(c) && c !== $.CHAR_UNDERSCORE && c !== $.CHAR_COLON) {
+      if (tookBrace) {
+        recordFailedBrace(source, braceAttrStarts)
+        return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+      }
       return null
     }
     i = skipMask(source, i + 1, len, F.ATTR)
     var attrName = source.slice(attrStart, i)
     var attrEnd = i
-    i = skipMask(source, i, len, F.WS)
+    i = skipMask(source, i, len, F.WSNL)
 
     var attrValue = ''
     var valueReadsDifferently = false
     if (source.charCodeAt(i) === $.CHAR_EQ) {
-      i = skipMask(source, i + 1, len, F.WS)
+      i = skipMask(source, i + 1, len, F.WSNL)
       var quote = source.charCodeAt(i)
       var valStart: number
       if (quote === $.CHAR_DOUBLE_QUOTE || quote === $.CHAR_SINGLE_QUOTE) {
@@ -1096,6 +1608,10 @@ function __parseHtmlTag(
           valStart
         )
         if (qEnd === -1) {
+          if (tookBrace) {
+            recordFailedBrace(source, braceAttrStarts)
+            return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+          }
           return null
         }
         for (
@@ -1111,25 +1627,55 @@ function __parseHtmlTag(
         attrValue = source.slice(valStart, qEnd)
         i = qEnd + 1
         if (i < len && !isCF(source.charCodeAt(i), F.WSNL | F.SLASH_GT)) {
+          if (tookBrace) {
+            recordFailedBrace(source, braceAttrStarts)
+            return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+          }
           return null
         }
-      } else if (quote === $.CHAR_BRACE_OPEN) {
+      } else if (quote === $.CHAR_BRACE_OPEN && !noBrace) {
+        if (!tookBrace) {
+          tookBrace = true
+          ;(braceAttrStarts || (braceAttrStarts = [])).push(attrStart)
+        }
         valStart = i++
-        var depth = 1
-        while (i < len && depth > 0) {
-          var bc = source.charCodeAt(i++)
-          if (bc === $.CHAR_BRACE_OPEN) {
-            depth++
-          } else if (bc === $.CHAR_BRACE_CLOSE) {
-            depth--
-          } else if (
-            isCF(bc, F.ASCII_WS) ||
-            bc === $.CHAR_LT ||
-            bc === $.CHAR_GT ||
-            bc === $.CHAR_DOUBLE_QUOTE ||
-            bc === $.CHAR_SINGLE_QUOTE
-          ) {
+        if (_braceMatchSrc === source && _braceMatchMap !== null) {
+          var cached = _braceMatchMap.get(valStart)
+          if (cached === 0 || cached === undefined) {
+            recordFailedBrace(source, braceAttrStarts)
+            return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+          }
+          if (cached < 0) {
             valueReadsDifferently = true
+            i = -cached
+          } else {
+            i = cached
+          }
+        } else {
+          var depth = 1
+          while (i < len && depth > 0) {
+            var bc = source.charCodeAt(i++)
+            if (bc === $.CHAR_BRACE_OPEN) {
+              depth++
+            } else if (bc === $.CHAR_BRACE_CLOSE) {
+              depth--
+            } else if (
+              isCF(bc, F.ASCII_WS) ||
+              bc === $.CHAR_LT ||
+              bc === $.CHAR_GT ||
+              bc === $.CHAR_DOUBLE_QUOTE ||
+              bc === $.CHAR_SINGLE_QUOTE
+            ) {
+              valueReadsDifferently = true
+            }
+          }
+          if (depth > 0 || i - valStart > 256) {
+            _braceMatchSrc = source
+            _braceMatchMap = buildBraceMatchMap(source)
+          }
+          if (depth > 0) {
+            recordFailedBrace(source, braceAttrStarts)
+            return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
           }
         }
         if (!isCF(source.charCodeAt(i), F.WSNL | F.SLASH_GT)) {
@@ -1140,6 +1686,10 @@ function __parseHtmlTag(
         valStart = i
         i = scanUntil(source, i, len, F.UNQUOTED_STOP)
         if (i === valStart) {
+          if (tookBrace) {
+            recordFailedBrace(source, braceAttrStarts)
+            return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
+          }
           return null
         }
         attrValue = source.slice(valStart, i)
@@ -1153,7 +1703,9 @@ function __parseHtmlTag(
       if (
         util.isHandlerName(attrName) &&
         hasOverride(tag) &&
-        (!isCapitalized || attrValue.charCodeAt(0) === $.CHAR_BRACE_OPEN)
+        (!isCapitalized ||
+          attrValue === '' ||
+          attrValue.charCodeAt(0) === $.CHAR_BRACE_OPEN)
       ) {
         attrs[attrName] = attrValue
         if (isCapitalized) {
@@ -1170,7 +1722,7 @@ function __parseHtmlTag(
       if (
         process.env.NODE_ENV !== 'production' &&
         !quiet &&
-        attrLower === 'style'
+        util.stripSolidPrefix(attrLower) === 'style'
       ) {
         console.warn(
           'Style attribute contains an unsafe URL expression, it will not be rendered.',
@@ -1183,6 +1735,10 @@ function __parseHtmlTag(
         ;(readSpans || (readSpans = [])).push(attrStart, attrEnd)
       }
     }
+  }
+  if (tookBrace) {
+    recordFailedBrace(source, braceAttrStarts)
+    return __parseHtmlTag(source, pos, quiet, forRawScreen, true)
   }
   return null
 }
@@ -1247,26 +1803,36 @@ function removeDangerousAttrs(
 export function stripDangerousHtml(
   html: string,
   quiet?: boolean,
-  captureKeep?: boolean
+  captureKeep?: boolean,
+  trackUnclosed?: boolean
 ): string {
   if (html.indexOf('<') === -1) {
     return html
   }
-  var stripped = removeDangerousAttrs(html, quiet, captureKeep)
-  var safe = escapeUnsafeTags(stripped, null)
-  if (safe !== stripped && captureKeep) {
-    _keptProps = undefined
+  try {
+    var stripped = removeDangerousAttrs(html, quiet, captureKeep)
+    var safe = escapeUnsafeTags(stripped, null, trackUnclosed)
+    if (safe !== stripped && captureKeep) {
+      _keptProps = undefined
+    }
+    return safe
+  } finally {
+    if (!_inParseMarkdown) {
+      _braceMatchSrc = null
+      _braceMatchMap = null
+      _failedBraceSrc = null
+      _failedBraceOffsets = null
+    }
   }
-  return safe
 }
 
 export function isSafeHtml(html: string): boolean {
   return escapeUnsafeTags(html, null) === html
 }
 
-function screenKeep(raw: string): string {
+function screenKeep(raw: string, trackUnclosed?: boolean): string {
   _keptProps = undefined
-  return stripDangerousHtml(raw, undefined, true)
+  return stripDangerousHtml(raw, undefined, true, trackUnclosed)
 }
 
 var _scannedDest = ''
@@ -2143,7 +2709,7 @@ function parseFenceAttrs(attrsStr: string): Record<string, string> | undefined {
         if (qe !== -1) {
           var name = attrsStr.slice(ns, i)
           var val = attrsStr.slice(i + 2, qe)
-          if (!isDangerousAttr(name, val, false)) {
+          if (!isDangerousAttr(name, val, false, undefined, 'code')) {
             ;(attrs || (attrs = {}))[name] = val
           }
           i = qe + 1
@@ -2696,6 +3262,7 @@ function processHtmlAttributes(
   for (var name in rawAttrs) {
     var value = rawAttrs[name]
     var nameLower = name.toLowerCase()
+    var targetLower = util.stripSolidPrefix(nameLower)
     if (nameLower === 'style' && typeof value === 'string') {
       var styles: Record<string, string> = {}
       var depth = 0
@@ -2739,13 +3306,19 @@ function processHtmlAttributes(
       if (!hasXss && styleCount > 0) {
         attrs[name] = styles
       }
-    } else if (nameLower === 'href' || nameLower === 'src') {
-      var sanitized = opts.sanitizer(value, tagName, nameLower)
+    } else if (targetLower === 'href' || targetLower === 'src') {
+      var sanitized = opts.sanitizer(
+        value,
+        util.svgSlotTag(tagName, opts.overrides),
+        targetLower
+      )
       if (sanitized != null) {
         attrs[name] = sanitized
       }
     } else if (value === '') {
       attrs[name] = true
+    } else if (targetLower === 'style') {
+      attrs[name] = value
     } else if (
       readsJsxProps &&
       value.length >= 2 &&
@@ -2753,7 +3326,8 @@ function processHtmlAttributes(
       value.charCodeAt(value.length - 1) === $.CHAR_BRACE_CLOSE
     ) {
       var inner = value.slice(1, -1)
-      var fc = inner.charCodeAt(0)
+      var innerStart = skipMask(inner, 0, inner.length, F.ASCII_WS)
+      var fc = innerStart < inner.length ? inner.charCodeAt(innerStart) : 0
       if (fc === $.CHAR_BRACKET_OPEN || fc === $.CHAR_BRACE_OPEN) {
         try {
           attrs[name] = JSON.parse(inner)
@@ -2933,16 +3507,18 @@ function findClosingTag(
       var endBound = useMemo ? s.length : limit
       var afterCode = afterPos < endBound ? s.charCodeAt(afterPos) : $.CHAR_GT
       if (isCloserTail(afterCode)) {
+        var gt = tagGt(s, afterPos, endBound)
         if (--depth === 0) {
           _closeTagStart = closeIdx
-          var gt = findChar(s, afterPos, endBound, $.CHAR_GT)
           return gt === -1 ? endBound : gt + 1
         }
         if (useMemo) {
           ;(eventEnds || (eventEnds = [])).push(-1)
         }
+        i = gt === -1 ? endBound : gt + 1
+      } else {
+        i = closeIdx + 1
       }
-      i = closeIdx + 1
     }
   }
 
@@ -3080,6 +3656,7 @@ const enum H {
   VERBATIM = 32,
   CLOSING = 64,
   OPEN = 128,
+  OPENER_NL = 256,
 }
 
 function makeHtmlNode(
@@ -3123,6 +3700,9 @@ function makeHtmlNode(
   if (mask & H.EMIT_CLOSE) {
     node._emitOwnClose = true
   }
+  if (mask & H.OPENER_NL) {
+    node._openerNewline = true
+  }
   return node
 }
 
@@ -3163,6 +3743,157 @@ function rawMarkupKind(s: string, p: number, e: number): number {
     }
   }
   return 0
+}
+
+function findUnclosedRawEnd(
+  s: string,
+  tag: string,
+  from: number,
+  end: number
+): number {
+  _unclosedNextToken = undefined
+  if (tag === '"' || tag === "'") {
+    var qIdx = s.indexOf(tag, from)
+    if (qIdx === -1 || qIdx >= end) {
+      return -1
+    }
+    var gtAfter = tagGt(s, qIdx + 1, end)
+    if (gtAfter === -1) {
+      _unclosedNextToken = unclosedQuoteToken(_tagGtUnclosedQuote)
+      return -1
+    }
+    return gtAfter + 1
+  }
+  if (tag === '>') {
+    var gtIdx = tagGt(s, from, end)
+    if (gtIdx === -1) {
+      _unclosedNextToken = unclosedQuoteToken(_tagGtUnclosedQuote)
+      return -1
+    }
+    return gtIdx + 1
+  }
+  if (tag === '![cdata[') {
+    var cdataIdx = s.indexOf(']]>', from)
+    return cdataIdx === -1 || cdataIdx + 3 > end ? -1 : cdataIdx + 3
+  }
+  var rawCloseIdx = findRawTextClose(s, tag, from)
+  if (rawCloseIdx === -1 || rawCloseIdx >= end) {
+    return -1
+  }
+  var rawCloseGt = tagGt(s, rawCloseIdx + tag.length + 2, end)
+  if (rawCloseGt === -1) {
+    _unclosedNextToken = unclosedQuoteToken(_tagGtUnclosedQuote)
+    return -1
+  }
+  return rawCloseGt + 1
+}
+
+var _unclosedNextToken: string | undefined
+var _unclosedHitEnd = false
+
+function applyUnclosedRawTag(s: string, p: number, e: number): string {
+  var tag = _unclosedEscapedRawTag
+  if (tag === undefined || p >= e) {
+    _unclosedHitEnd = false
+    return s
+  }
+  var unclosedClose = findUnclosedRawEnd(s, tag, p, e)
+  var nextUnclosed = _unclosedNextToken
+  var neutEnd = unclosedClose === -1 ? e : unclosedClose
+  var ltAt = s.indexOf('<', p)
+  if (ltAt !== -1 && ltAt < neutEnd) {
+    var neutTail = s.slice(p, neutEnd).replace(MARKUP_LT_R, '&lt;')
+    if (neutTail.length !== neutEnd - p) {
+      s = s.slice(0, p) + neutTail + s.slice(neutEnd)
+    }
+  }
+  if (unclosedClose === -1) {
+    if (nextUnclosed !== undefined) {
+      _unclosedEscapedRawTag = nextUnclosed
+    }
+    _unclosedHitEnd = true
+  } else {
+    _unclosedEscapedRawTag = undefined
+    _unclosedHitEnd = false
+  }
+  return s
+}
+
+function applyUnclosedForeign(s: string, p: number, e: number): string {
+  var tag = _unclosedEscapedForeign
+  if (tag === undefined || p >= e) {
+    _unclosedHitEnd = false
+    return s
+  }
+  var fClose = findRawTextClose(s, tag, p)
+  if (fClose >= e) {
+    fClose = -1
+  }
+  var fGt = fClose === -1 ? -1 : tagGt(s, fClose + tag.length + 2, e)
+  var cdataLimit = fClose === -1 ? e : fClose
+  var cdAt = indexOfCi(s, '<![cdata[', p, cdataLimit)
+  while (cdAt !== -1) {
+    var cdEnd = s.indexOf(']]>', cdAt + 9)
+    var cdStop = cdEnd === -1 || cdEnd + 3 > cdataLimit ? cdataLimit : cdEnd + 3
+    var cdReplaced = s.slice(cdAt, cdStop).replace(LT_R, '&lt;')
+    var cdDelta = cdReplaced.length - (cdStop - cdAt)
+    if (cdDelta !== 0) {
+      s = s.slice(0, cdAt) + cdReplaced + s.slice(cdStop)
+      e += cdDelta
+      cdataLimit += cdDelta
+      if (fClose !== -1) {
+        fClose += cdDelta
+      }
+      if (fGt !== -1) {
+        fGt += cdDelta
+      }
+    }
+    if (cdEnd === -1) {
+      if (fClose === -1) {
+        _unclosedEscapedRawTag = '![cdata['
+      }
+      break
+    }
+    var cdAfter = cdStop + cdDelta
+    var nextCd =
+      cdAfter < cdataLimit ? indexOfCi(s, '<![cdata[', cdAfter, cdataLimit) : -1
+    if (cdAfter < cdataLimit) {
+      var cdLineEnd = lineEnd(s, cdAfter)
+      if (cdLineEnd > cdataLimit) {
+        cdLineEnd = cdataLimit
+      }
+      if (nextCd !== -1 && nextCd < cdLineEnd) {
+        cdLineEnd = nextCd
+      }
+      if (cdLineEnd > cdAfter) {
+        var cdTail = s.slice(cdAfter, cdLineEnd)
+        var cdTailSafe = escapeUnsafeTags(cdTail, null, true)
+        if (cdTailSafe !== cdTail) {
+          var tailDelta = cdTailSafe.length - cdTail.length
+          s = s.slice(0, cdAfter) + cdTailSafe + s.slice(cdLineEnd)
+          e += tailDelta
+          cdataLimit += tailDelta
+          if (fClose !== -1) {
+            fClose += tailDelta
+          }
+          if (fGt !== -1) {
+            fGt += tailDelta
+          }
+          if (nextCd !== -1) {
+            nextCd += tailDelta
+          }
+        }
+      }
+    }
+    cdAt = nextCd
+  }
+  if (fClose !== -1 && fGt !== -1) {
+    _unclosedEscapedForeign = undefined
+    _unclosedHitEnd = false
+  } else {
+    _unclosedHitEnd = true
+  }
+  return s
 }
 
 function scanRawMarkup(
@@ -3206,7 +3937,28 @@ function scanRawMarkup(
     }
     var endInline = found + term.length
     var src = s.slice(p, endInline)
-    var screened = stripDangerousHtml(src)
+    var prevUnclosed = _unclosedEscapedRawTag
+    var screened = stripDangerousHtml(src, undefined, undefined, kind !== 2)
+    if (
+      screened !== src &&
+      _unclosedEscapedRawTag !== undefined &&
+      _unclosedEscapedRawTag !== prevUnclosed &&
+      endInline < e
+    ) {
+      var inClose = findUnclosedRawEnd(s, _unclosedEscapedRawTag, endInline, e)
+      var inStop = inClose === -1 ? e : inClose
+      var inTail = s.slice(endInline, inStop)
+      var inTailReplaced = inTail.replace(MARKUP_LT_R, '&lt;')
+      if (inTailReplaced !== inTail) {
+        screened += inTailReplaced
+        endInline = inStop
+      }
+      if (inClose !== -1) {
+        _unclosedEscapedRawTag = prevUnclosed
+      } else if (_unclosedNextToken !== undefined) {
+        _unclosedEscapedRawTag = _unclosedNextToken
+      }
+    }
     return ret(
       endInline,
       kind === 2 && screened === src
@@ -3224,9 +3976,29 @@ function scanRawMarkup(
     )
   }
   var rawEnd = found >= 0 ? nextLine(s, found + term.length) : s.length
+  var blockText: string
+  if (kind === 2 && found >= 0) {
+    var commentCloseEnd = found + term.length
+    blockText = stripDangerousHtml(s.slice(p, commentCloseEnd))
+    if (commentCloseEnd < rawEnd) {
+      blockText += stripDangerousHtml(
+        s.slice(commentCloseEnd, rawEnd),
+        undefined,
+        undefined,
+        true
+      )
+    }
+  } else {
+    blockText = stripDangerousHtml(
+      s.slice(p, rawEnd),
+      undefined,
+      undefined,
+      true
+    )
+  }
   return ret(rawEnd, {
     type: RuleType.htmlComment,
-    text: stripDangerousHtml(s.slice(p, rawEnd)),
+    text: blockText,
     _endsWithGT: false,
     raw: true,
   })
@@ -3267,13 +4039,17 @@ function detectHtmlBlockType(
   }
   var bound = isBlock ? len : lineEnd(s, p)
   if (isClosing) {
+    if (isBlock) {
+      return validAfterOpen ||
+        (ac === $.CHAR_SLASH && s.charCodeAt(nameEnd + 1) === $.CHAR_GT)
+        ? 6
+        : 0
+    }
     var jc = skipMask(s, nameEnd, bound, F.WS)
     return jc < bound &&
       s.charCodeAt(jc) === $.CHAR_GT &&
-      (isBlock || isBlank(s, jc + 1, bound))
-      ? isBlock
-        ? 6
-        : 7
+      isBlank(s, jc + 1, bound)
+      ? 7
       : 0
   }
   if (isBlock) {
@@ -3522,7 +4298,8 @@ function scanHtmlBlock(
 
     if (tagResult) {
       var cStart = tagResult._end - start
-      var closerOpen = `</${tagName1.toLowerCase()}`
+      var tagLower1 = tagName1.toLowerCase()
+      var closerOpen = `</${tagLower1}`
       var cIdx = indexOfCi(rawText, closerOpen, cStart, rawText.length)
       while (
         cIdx !== -1 &&
@@ -3535,16 +4312,45 @@ function scanHtmlBlock(
         rawText.charCodeAt(cStart) === $.CHAR_NEWLINE ? cStart + 1 : cStart
       if (cIdx === -1) {
         var outer = trimEndNl(rawText, 0)
-        rawOuter1 = stripDangerousHtml(outer)
+        rawOuter1 = stripDangerousHtml(outer, undefined, undefined, true)
         text1 = outer.slice(bStart)
       } else {
         var bEnd = rtrim(rawText, bStart, cIdx, true)
+        var closeText1 = trimEndNl(rawText, cIdx)
         if (bEnd > bStart) {
-          rawBody1 = stripDangerousHtml(rawText.slice(bStart, bEnd))
+          var savedUnclosed1 = _unclosedEscapedRawTag
+          var savedForeign1 = _unclosedEscapedForeign
+          rawBody1 = stripDangerousHtml(
+            rawText.slice(bStart, bEnd),
+            undefined,
+            undefined,
+            true
+          )
+          if (_unclosedEscapedRawTag === '![cdata[') {
+            var cdClose1 = closeText1.indexOf(']]>')
+            var cdStop1 = cdClose1 === -1 ? closeText1.length : cdClose1 + 3
+            closeText1 =
+              closeText1.slice(0, cdStop1).replace(MARKUP_LT_R, '&lt;') +
+              closeText1.slice(cdStop1)
+            if (cdClose1 !== -1 && tagLower1 === 'pre') {
+              _unclosedEscapedRawTag = savedUnclosed1
+            }
+          }
+          if (tagLower1 !== 'pre') {
+            _unclosedEscapedRawTag = savedUnclosed1
+            _unclosedEscapedForeign = savedForeign1
+          }
         }
-        rawClose1 = stripDangerousHtml(trimEndNl(rawText, cIdx))
+        rawClose1 = stripDangerousHtml(closeText1, undefined, undefined, true)
         text1 = rawText.slice(cStart, cIdx).trim()
       }
+    } else {
+      rawOuter1 = stripDangerousHtml(
+        trimEndNl(rawText, 0),
+        undefined,
+        undefined,
+        true
+      )
     }
 
     return ret(
@@ -3579,17 +4385,26 @@ function scanHtmlBlock(
       var cEndF = tagResult
         ? tagResult._end
         : (() => {
-            var g = findChar(s, start, rawEndF, $.CHAR_GT)
+            var g = tagGt(
+              s,
+              scanUntil(s, start + 2, rawEndF, F.ASCII_WS | F.SLASH_GT),
+              rawEndF
+            )
             return g === -1 ? rawEndF : g + 1
           })()
       rawCloseF = tagResult
         ? rawCloser(s, start, cEndF, tagF)
-        : stripDangerousHtml(s.slice(start, cEndF))
+        : stripDangerousHtml(
+            s.slice(start, cEndF),
+            undefined,
+            undefined,
+            cEndF === rawEndF
+          )
       if (cEndF < rawEndF) {
-        rawBodyF = screenKeep(s.slice(cEndF, rawEndF))
+        rawBodyF = screenKeep(s.slice(cEndF, rawEndF), true)
       }
     } else {
-      rawOuterF = screenKeep(s.slice(start, rawEndF))
+      rawOuterF = screenKeep(s.slice(start, rawEndF), true)
     }
     return ret(
       nextLineOrEnd(s, rawEndF),
@@ -3677,7 +4492,10 @@ function scanHtmlBlock(
       var endPos = isBlank(s, jsxCloseEnd, lineEnd(s, jsxCloseEnd))
         ? nextLine(s, jsxCloseEnd)
         : jsxCloseEnd
-      var safeOuter = screenKeep(s.slice(start, isJsx ? jsxCloseEnd : endPos))
+      var safeOuter = screenKeep(
+        s.slice(start, isJsx ? jsxCloseEnd : endPos),
+        true
+      )
       var keptOuter = _keptProps
       return ret(
         endPos,
@@ -3703,7 +4521,7 @@ function scanHtmlBlock(
     }
     var fbBlank = findNextBlankLine(s, tagResult._end)
     var fbContent = s.slice(tagResult._end, fbBlank)
-    var safeFb = screenKeep(fbContent)
+    var safeFb = screenKeep(fbContent, true)
     var keptFb = _keptProps
     return ret(
       nextLineOrEnd(s, fbBlank),
@@ -3830,7 +4648,7 @@ function scanHtmlBlock(
         !hasBlockSyntax(rawContent, opts.enforceAtxHeadings === false)))
 
   if (!useVerbatim) {
-    var safeClean = stripDangerousHtml(rawContent)
+    var safeClean = stripDangerousHtml(rawContent, undefined, undefined, true)
     return ret(
       effectiveEnd,
       makeHtmlNode(
@@ -3848,6 +4666,7 @@ function scanHtmlBlock(
   var isOuter = false
   var raw67: string
   var emitOwnClose = false
+  var openerNewline = false
   if (closeIdx !== -1 && useInHtmlBounds) {
     var slEnd = blockContent.indexOf('\n', closeEndRel)
     var slAfter = state.inHTML
@@ -3868,11 +4687,12 @@ function scanHtmlBlock(
   } else {
     raw67 = blockContent.slice(openRelEnd)
     if (raw67.charCodeAt(0) === $.CHAR_NEWLINE) {
+      openerNewline = blockType === 7
       raw67 = raw67.slice(1)
     }
   }
 
-  var safeRaw = screenKeep(raw67)
+  var safeRaw = screenKeep(raw67, true)
   var inner67 = closeIdx === -1 ? blockContent.slice(openRelEnd) : rawContent
   if (
     !(closeIdx !== -1 && useInHtmlBounds) &&
@@ -3887,7 +4707,8 @@ function scanHtmlBlock(
         H.BODY |
         H.OUTER |
         H.VERBATIM |
-        (emitOwnClose ? H.EMIT_CLOSE : 0),
+        (emitOwnClose ? H.EMIT_CLOSE : 0) |
+        (openerNewline ? H.OPENER_NL : 0),
       tagName,
       attrs,
       rawAttrs,
@@ -4187,7 +5008,7 @@ function parseFootnoteDefinition(
       title: undefined,
     }
   }
-  return ret(end, { type: RuleType.footnote })
+  return ret(end, { _label: label, type: RuleType.footnote })
 }
 
 function scanRefDefinition(
@@ -5493,7 +6314,12 @@ function scanInlineHtml(
   var closeStart = _closeTagStart
   var inner = s.slice(tagResult._end, closeStart)
   if (TYPE1_TAGS.has(tagLower)) {
-    var type1Body = stripDangerousHtml(inner)
+    var type1Body = stripDangerousHtml(
+      inner,
+      undefined,
+      undefined,
+      tagLower === 'pre'
+    )
     return ret(
       closeEnd,
       makeHtmlNode(
@@ -5812,6 +6638,26 @@ function parseInline(
     }
   }
 
+  if (
+    (_unclosedEscapedRawTag !== undefined ||
+      _unclosedEscapedForeign !== undefined) &&
+    p < e
+  ) {
+    var entryOrigLen = s.length
+    if (_unclosedEscapedRawTag !== undefined) {
+      s = applyUnclosedRawTag(s, p, e)
+      e += s.length - entryOrigLen
+      entryOrigLen = s.length
+    }
+    if (_unclosedEscapedForeign !== undefined && p < e) {
+      s = applyUnclosedForeign(s, p, e)
+      e += s.length - entryOrigLen
+    }
+    if (s.length !== entryOrigLen || _linkTextMatch !== null) {
+      _linkTextMatch = null
+    }
+  }
+
   var nodes: MarkdownToJSX.ASTNode[] = []
   var delimStack: DelimEntry[] = []
   var held: number[] | null = null
@@ -5982,6 +6828,33 @@ function parseInline(
       pending = pushText(nodes, pending, s, textStart, p)
       nodes.push(node)
       p = textStart = _end
+      if (
+        (_unclosedEscapedRawTag !== undefined ||
+          _unclosedEscapedForeign !== undefined) &&
+        p < e
+      ) {
+        var beforeNeutS = s
+        if (_unclosedEscapedRawTag !== undefined) {
+          var lenBeforeRaw = s.length
+          s = applyUnclosedRawTag(s, p, e)
+          e += s.length - lenBeforeRaw
+        }
+        if (_unclosedEscapedForeign !== undefined && p < e) {
+          var lenBeforeForeign = s.length
+          s = applyUnclosedForeign(s, p, e)
+          e += s.length - lenBeforeForeign
+        }
+        if (s !== beforeNeutS) {
+          _linkTextMatch = null
+          nextAtPos =
+            opts.disableAutoLink || state.inAnchor ? -1 : s.indexOf('@', p)
+          if (nextAtPos >= e) {
+            nextAtPos = -1
+          }
+          nextCandidate = -1
+          scanByRegex = e === s.length && e - p >= INLINE_REGEX_SCAN_MIN_CHARS
+        }
+      }
     } else {
       p++
       if (nextAtPos < 0 || nextAtPos - p > 64) {
@@ -6086,7 +6959,12 @@ function parseBlocks(
   var e = s.length
   var lastLazyMarker = -2
   var nextPipe = -2
+  var nextRmLt = -2
   var afterRef = false
+  var unclosedNeutralizedToEnd = false
+  var lastUnclosedTag: string | undefined
+  var foreignNeutralizedToEnd = false
+  var lastForeignTag: 'svg' | 'math' | undefined
 
   if (!opts.disableFrontmatter && s.startsWith('---')) {
     var bounds = util.parseFrontmatterBounds(s)
@@ -6098,6 +6976,38 @@ function parseBlocks(
         })
       }
       p = bounds.endPos
+    }
+  }
+
+  if (
+    (_unclosedEscapedRawTag !== undefined ||
+      _unclosedEscapedForeign !== undefined) &&
+    p < e
+  ) {
+    if (_unclosedEscapedRawTag !== undefined) {
+      lastUnclosedTag = _unclosedEscapedRawTag
+      s = applyUnclosedRawTag(s, p, e)
+      e = s.length
+      if (_unclosedHitEnd) {
+        lastUnclosedTag = _unclosedEscapedRawTag
+        unclosedNeutralizedToEnd = true
+      } else {
+        lastUnclosedTag = undefined
+      }
+    }
+    if (_unclosedEscapedForeign !== undefined && p < e) {
+      lastForeignTag = _unclosedEscapedForeign
+      s = applyUnclosedForeign(s, p, e)
+      e = s.length
+      if (_unclosedHitEnd) {
+        foreignNeutralizedToEnd = true
+      } else {
+        lastForeignTag = undefined
+      }
+      if (_unclosedEscapedRawTag === '![cdata[') {
+        lastUnclosedTag = '![cdata['
+        unclosedNeutralizedToEnd = true
+      }
     }
   }
 
@@ -6160,6 +7070,7 @@ function parseBlocks(
             e = s.length
             lastLazyMarker = -1
             nextPipe = -2
+            nextRmLt = -2
           }
         }
         node = scanHtmlBlock(s, p, state, opts)
@@ -6210,7 +7121,168 @@ function parseBlocks(
           _pendingInline[pqi]._flags |= 128
         }
       }
+      if (
+        _pendingInline &&
+        _pendingInline.length > pendingBefore &&
+        _unclosedEscapedRawTag === undefined
+      ) {
+        if (nextRmLt === -2 || (nextRmLt !== -1 && nextRmLt < p)) {
+          nextRmLt = s.indexOf('<', p)
+          while (nextRmLt !== -1) {
+            var nextRmCh = s.charCodeAt(nextRmLt + 1)
+            if (
+              nextRmCh === $.CHAR_QUESTION ||
+              nextRmCh === $.CHAR_EXCLAMATION
+            ) {
+              break
+            }
+            nextRmLt = s.indexOf('<', nextRmLt + 1)
+          }
+        }
+        if (nextRmLt !== -1 && nextRmLt < resEnd) {
+          var rmNoMask = 0
+          var rmScan = nextRmLt
+          var nextBt = s.indexOf('`', p)
+          if (nextBt >= resEnd) {
+            nextBt = -1
+          }
+          var savedBtRuns = _noCloserRunStartByLength
+          var savedBtScan = _noCloserScanFrom
+          if (nextBt !== -1) {
+            _noCloserRunStartByLength = null
+          }
+          while (rmScan !== -1 && rmScan < resEnd) {
+            while (nextBt !== -1 && nextBt < rmScan) {
+              var btBs = 0
+              while (
+                nextBt - btBs > p &&
+                s.charCodeAt(nextBt - btBs - 1) === $.CHAR_BACKSLASH
+              ) {
+                btBs++
+              }
+              if (btBs & 1) {
+                nextBt = s.indexOf('`', nextBt + 1)
+                if (nextBt >= resEnd) {
+                  nextBt = -1
+                }
+                continue
+              }
+              var btSpanEnd = findCodeSpanEnd(s, nextBt, resEnd)
+              if (btSpanEnd === -1) {
+                nextBt = s.indexOf(
+                  '`',
+                  nextBt + countChar(s, nextBt, resEnd, $.CHAR_BACKTICK)
+                )
+                if (nextBt >= resEnd) {
+                  nextBt = -1
+                }
+              } else {
+                if (btSpanEnd > rmScan) {
+                  rmScan = s.indexOf('<', btSpanEnd)
+                  if (rmScan === -1 || rmScan >= resEnd) {
+                    break
+                  }
+                }
+                nextBt = s.indexOf('`', btSpanEnd)
+                if (nextBt >= resEnd) {
+                  nextBt = -1
+                }
+              }
+            }
+            if (rmScan === -1 || rmScan >= resEnd) {
+              break
+            }
+            var ltBs = 0
+            while (
+              rmScan - ltBs > p &&
+              s.charCodeAt(rmScan - ltBs - 1) === $.CHAR_BACKSLASH
+            ) {
+              ltBs++
+            }
+            if (ltBs & 1) {
+              rmScan = s.indexOf('<', rmScan + 1)
+              continue
+            }
+            var rmCh = s.charCodeAt(rmScan + 1)
+            if (rmCh === $.CHAR_QUESTION || rmCh === $.CHAR_EXCLAMATION) {
+              var rmKind = rawMarkupKind(s, rmScan, resEnd)
+              if (rmKind && rmKind !== 2 && !(rmNoMask & (1 << rmKind))) {
+                var rmFound = s.indexOf(_rmTerm, rmScan + _rmOffset)
+                if (rmFound === -1 || rmFound + _rmTerm.length > resEnd) {
+                  rmNoMask |= 1 << rmKind
+                } else {
+                  var rmEnd = rmFound + _rmTerm.length
+                  stripDangerousHtml(
+                    s.slice(rmScan, rmEnd),
+                    undefined,
+                    undefined,
+                    true
+                  )
+                  if (_unclosedEscapedRawTag !== undefined) {
+                    break
+                  }
+                  rmScan = s.indexOf('<', rmEnd)
+                  continue
+                }
+              }
+            }
+            rmScan = s.indexOf('<', rmScan + 1)
+          }
+          _noCloserRunStartByLength = savedBtRuns
+          _noCloserScanFrom = savedBtScan
+          nextRmLt = rmScan === -1 ? -1 : -2
+        }
+      }
       p = resEnd
+      if (
+        _unclosedEscapedRawTag !== undefined &&
+        p < e &&
+        !(
+          unclosedNeutralizedToEnd && _unclosedEscapedRawTag === lastUnclosedTag
+        )
+      ) {
+        unclosedNeutralizedToEnd = false
+        lastUnclosedTag = _unclosedEscapedRawTag
+        var sBeforeRaw = s
+        s = applyUnclosedRawTag(s, p, e)
+        if (s !== sBeforeRaw) {
+          e = s.length
+          nextPipe = -2
+          nextRmLt = -2
+          lastLazyMarker = -2
+        }
+        if (_unclosedHitEnd) {
+          lastUnclosedTag = _unclosedEscapedRawTag
+          unclosedNeutralizedToEnd = true
+        } else {
+          lastUnclosedTag = undefined
+        }
+      }
+      if (
+        _unclosedEscapedForeign !== undefined &&
+        p < e &&
+        !(foreignNeutralizedToEnd && _unclosedEscapedForeign === lastForeignTag)
+      ) {
+        foreignNeutralizedToEnd = false
+        lastForeignTag = _unclosedEscapedForeign
+        var sBeforeForeign = s
+        s = applyUnclosedForeign(s, p, e)
+        if (s !== sBeforeForeign) {
+          e = s.length
+          nextPipe = -2
+          nextRmLt = -2
+          lastLazyMarker = -2
+        }
+        if (_unclosedHitEnd) {
+          foreignNeutralizedToEnd = true
+        } else {
+          lastForeignTag = undefined
+        }
+        if (_unclosedEscapedRawTag === '![cdata[') {
+          lastUnclosedTag = '![cdata['
+          unclosedNeutralizedToEnd = true
+        }
+      }
     } else {
       afterRef = false
       var _skip = s.indexOf('\n', p)
@@ -6279,40 +7351,12 @@ export function parseCodeFenced(
 
 export function textAfterRawCloser(rawClose: string): string {
   var len = rawClose.length
-  var i = scanUntil(rawClose, 2, len, F.ASCII_WS | F.SLASH_GT)
-  while (i < len) {
-    var c = rawClose.charCodeAt(i)
-    if (c === $.CHAR_GT) {
-      return rawClose.slice(i + 1)
-    }
-    if (c === $.CHAR_SLASH || isCF(c, F.ASCII_WS)) {
-      i++
-      continue
-    }
-    i = scanUntil(rawClose, i + 1, len, F.ASCII_WS | F.SLASH_GT | F.EQ_GT)
-    i = skipMask(rawClose, i, len, F.ASCII_WS)
-    if (rawClose.charCodeAt(i) !== $.CHAR_EQ) {
-      continue
-    }
-    i = skipMask(rawClose, i + 1, len, F.ASCII_WS)
-    c = rawClose.charCodeAt(i)
-    if (c === $.CHAR_DOUBLE_QUOTE || c === $.CHAR_SINGLE_QUOTE) {
-      i = findChar(rawClose, i + 1, len, c)
-      if (i === -1) {
-        return ''
-      }
-      i++
-    } else {
-      while (
-        i < len &&
-        rawClose.charCodeAt(i) !== $.CHAR_GT &&
-        !isCF(rawClose.charCodeAt(i), F.ASCII_WS)
-      ) {
-        i++
-      }
-    }
-  }
-  return ''
+  var gt = tagGt(
+    rawClose,
+    scanUntil(rawClose, 2, len, F.ASCII_WS | F.SLASH_GT),
+    len
+  )
+  return gt === -1 ? '' : rawClose.slice(gt + 1)
 }
 
 export function parseHTMLTag(
@@ -6331,7 +7375,17 @@ export function parseHTMLTag(
   tagName: string
   whitespaceBeforeAttrs: string
 } | null {
-  var res = __parseHtmlTag(s, p)
+  var res: ParsedHtmlTag | null
+  try {
+    res = __parseHtmlTag(s, p)
+  } finally {
+    if (!_inParseMarkdown) {
+      _braceMatchSrc = null
+      _braceMatchMap = null
+      _failedBraceSrc = null
+      _failedBraceOffsets = null
+    }
+  }
   return res
     ? {
         attrs: res._rawAttrs,
@@ -6395,66 +7449,95 @@ export function parseMarkdown(
   state: MarkdownToJSX.State,
   opts: ParseOptions
 ): MarkdownToJSX.ASTNode[] {
-  _globalInlineDepth = 0
+  var outerInParse = _inParseMarkdown
   var outerOptionsForTags = _parseOptionsForTags
-  _parseOptionsForTags = opts
-  input = util.normalizeInput(input)
-  _tagSkipBudget = input.length * 16 + TAG_SKIP_BUDGET_FLOOR
+  var outerGlobalInlineDepth = _globalInlineDepth
+  var outerUnclosedRawTag = _unclosedEscapedRawTag
+  var outerUnclosedForeign = _unclosedEscapedForeign
+  var outerBraceMatchSrc = _braceMatchSrc
+  var outerBraceMatchMap = _braceMatchMap
+  var outerFailedBraceSrc = _failedBraceSrc
+  var outerFailedBraceOffsets = _failedBraceOffsets
+  _inParseMarkdown = true
+  _globalInlineDepth = 0
+  _unclosedEscapedRawTag = undefined
+  _unclosedEscapedForeign = undefined
+  _braceMatchSrc = null
+  _braceMatchMap = null
+  _failedBraceSrc = null
+  _failedBraceOffsets = null
+  try {
+    _parseOptionsForTags = opts
+    input = util.normalizeInput(input)
+    _tagSkipBudget = input.length * 16 + TAG_SKIP_BUDGET_FLOOR
 
-  if (!state.refs) {
-    state.refs = Object.create(null) as {
-      [key: string]: { target: string; title: string | undefined }
-    }
-  }
-  if (opts.optimizeForStreaming || state.inline) {
-    state._endsInsideFence = collectReferenceDefinitions(
-      input,
-      state.refs,
-      opts
-    )
-  }
-
-  var savedInline = _pendingInline
-  var savedOps = _pendingOps
-  var savedInlineHtmlBlock = _hasInlineHtmlBlock
-  _hasInlineHtmlBlock = false
-  var ownedInline: PendingInline[] | null = null
-  var ownedOps: PendingOp[] | null = null
-  if (opts.optimizeForStreaming || input.indexOf(']:') !== -1) {
-    _pendingInline = ownedInline = []
-    _pendingOps = ownedOps = []
-  } else {
-    _pendingInline = _pendingOps = null
-  }
-
-  var nodes = parseBlocks(input, state, opts)
-
-  if (ownedInline && ownedOps) {
-    var savedFlags = packState(state, false)
-    var savedDepth = state._depth
-    var savedHtmlDepth = state._htmlDepth
-    for (var qi = 0; qi < ownedInline.length; qi++) {
-      var ent = ownedInline[qi]
-      unpackState(state, ent._flags, ent._depth, ent._htmlDepth)
-      var parsed = parseInline(ent._text, 0, ent._text.length, state, opts)
-      for (var pi = 0; pi < parsed.length; pi++) {
-        ent._dest.push(parsed[pi])
+    if (!state.refs) {
+      state.refs = Object.create(null) as {
+        [key: string]: { target: string; title: string | undefined }
       }
     }
-    unpackState(state, savedFlags, savedDepth, savedHtmlDepth)
-    for (var oi = 0; oi < ownedOps.length; oi++) {
-      copyUnwrap(ownedOps[oi]._src, ownedOps[oi]._dest, ownedOps[oi]._unwrap)
+    if (opts.optimizeForStreaming || state.inline) {
+      state._endsInsideFence = collectReferenceDefinitions(
+        input,
+        state.refs,
+        opts
+      )
     }
+
+    var savedInline = _pendingInline
+    var savedOps = _pendingOps
+    var savedInlineHtmlBlock = _hasInlineHtmlBlock
+    _hasInlineHtmlBlock = false
+    var ownedInline: PendingInline[] | null = null
+    var ownedOps: PendingOp[] | null = null
+    if (opts.optimizeForStreaming || input.indexOf(']:') !== -1) {
+      _pendingInline = ownedInline = []
+      _pendingOps = ownedOps = []
+    } else {
+      _pendingInline = _pendingOps = null
+    }
+
+    var nodes = parseBlocks(input, state, opts)
+
+    if (ownedInline && ownedOps) {
+      var savedFlags = packState(state, false)
+      var savedDepth = state._depth
+      var savedHtmlDepth = state._htmlDepth
+      _unclosedEscapedRawTag = undefined
+      _unclosedEscapedForeign = undefined
+      for (var qi = 0; qi < ownedInline.length; qi++) {
+        var ent = ownedInline[qi]
+        unpackState(state, ent._flags, ent._depth, ent._htmlDepth)
+        var entText = ent._text
+        var parsed = parseInline(entText, 0, entText.length, state, opts)
+        for (var pi = 0; pi < parsed.length; pi++) {
+          ent._dest.push(parsed[pi])
+        }
+      }
+      unpackState(state, savedFlags, savedDepth, savedHtmlDepth)
+      for (var oi = 0; oi < ownedOps.length; oi++) {
+        copyUnwrap(ownedOps[oi]._src, ownedOps[oi]._dest, ownedOps[oi]._unwrap)
+      }
+    }
+
+    _pendingInline = savedInline
+    _pendingOps = savedOps
+    _doc = null
+    assignHeadingIds(nodes, state, opts.slugify)
+    _hasInlineHtmlBlock = savedInlineHtmlBlock
+
+    return util.hasKeys(state.refs)
+      ? [{ type: RuleType.refCollection, refs: state.refs }, ...nodes]
+      : nodes
+  } finally {
+    _inParseMarkdown = outerInParse
+    _parseOptionsForTags = outerOptionsForTags
+    _globalInlineDepth = outerGlobalInlineDepth
+    _unclosedEscapedRawTag = outerUnclosedRawTag
+    _unclosedEscapedForeign = outerUnclosedForeign
+    _braceMatchSrc = outerBraceMatchSrc
+    _braceMatchMap = outerBraceMatchMap
+    _failedBraceSrc = outerFailedBraceSrc
+    _failedBraceOffsets = outerFailedBraceOffsets
   }
-
-  _pendingInline = savedInline
-  _pendingOps = savedOps
-  _doc = null
-  assignHeadingIds(nodes, state, opts.slugify)
-  _hasInlineHtmlBlock = savedInlineHtmlBlock
-  _parseOptionsForTags = outerOptionsForTags
-
-  return util.hasKeys(state.refs)
-    ? [{ type: RuleType.refCollection, refs: state.refs }, ...nodes]
-    : nodes
 }

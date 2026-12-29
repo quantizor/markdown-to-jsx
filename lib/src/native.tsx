@@ -723,9 +723,10 @@ function render(
         }
 
         const parseOptions = parse.toParseOptions({
+          evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
-          slugify: options.slugify,
           sanitizer: sanitize,
+          slugify: options.slugify,
           tagfilter: true,
         })
         const astNodes = parse.parseMarkdown(
@@ -847,7 +848,7 @@ function render(
           : util.sanitizeAndEncodeUrlTarget(
               imageNode.target,
               sanitize,
-              'img',
+              util.svgSlotTag('img', ctx.overrides),
               'src'
             )
       if (!src) {
@@ -1227,11 +1228,15 @@ const mapHtmlTagToNativeComponent = (tag: string): React.ElementType => {
 const htmlNodeProps = (
   htmlNode: MarkdownToJSX.HTMLNode | MarkdownToJSX.HTMLSelfClosingNode,
   key: MarkdownToJSX.State['key'],
-  overrides: CompileContext['overrides']
+  overrides?: MarkdownToJSX.Overrides
 ): Record<string, unknown> => ({
   key,
   ...util.htmlAttrsToJSXProps(
-    util.withoutHandlerSource(htmlNode.tag, htmlNode.attrs, overrides, getTag)
+    util.screenOverriddenSvgAttrs(
+      util.withoutHandlerSource(htmlNode.attrs),
+      htmlNode.tag,
+      overrides
+    )
   ),
 })
 

@@ -995,13 +995,16 @@ export function get(source: unknown, path: string, fallback: unknown): unknown {
 
 export const SOLID_TARGET_PREFIX_R: RegExp = /^(?:attr|bool|prop):/i
 
+export function stripSolidPrefix(name: string): string {
+  return name.charCodeAt(4) === $.CHAR_COLON && SOLID_TARGET_PREFIX_R.test(name)
+    ? name.slice(5)
+    : name
+}
+
 export function isHandlerName(name: string): boolean {
-  var at =
-    name.charCodeAt(4) === $.CHAR_COLON && SOLID_TARGET_PREFIX_R.test(name)
-      ? 5
-      : 0
-  var c0 = name.charCodeAt(at)
-  var c1 = name.charCodeAt(at + 1)
+  var target = stripSolidPrefix(name)
+  var c0 = target.charCodeAt(0)
+  var c1 = target.charCodeAt(1)
   return (
     (c0 === $.CHAR_o || c0 === $.CHAR_O) && (c1 === $.CHAR_n || c1 === $.CHAR_N)
   )
@@ -1079,7 +1082,7 @@ export function solidAttributeName(
   ) {
     return name
   }
-  var written = name.replace(SOLID_TARGET_PREFIX_R, '')
+  var written = stripSolidPrefix(name)
   var isForcedProp = written !== name && SOLID_FORCED_PROP_R.test(name)
   if (SOLID_KEPT_NAME_R.test(written) || typeof props[name] === 'function') {
     return name
@@ -1105,26 +1108,13 @@ export function solidAttributeName(
     : name
 }
 
-export function withoutHandlerSource<Overrides>(
-  tag: string,
-  attrsObject: object | undefined,
-  overrides: Overrides,
-  resolveTag?: (tag: string, overrides: Overrides) => unknown
+export function withoutHandlerSource(
+  attrs: Record<string, unknown> | undefined
 ): Record<string, unknown> | undefined {
-  var attrs = attrsObject as Record<string, unknown> | undefined
   var kept: Record<string, unknown> | undefined
   for (var key in attrs) {
     if (isHandlerName(key) && typeof attrs[key] !== 'function') {
       if (kept === undefined) {
-        var first = tag.charCodeAt(0)
-        if (
-          resolveTag !== undefined &&
-          first >= $.CHAR_A &&
-          first <= $.CHAR_Z &&
-          typeof resolveTag(tag, overrides) !== 'string'
-        ) {
-          return attrs
-        }
         kept = { ...attrs }
       }
       delete kept[key]
@@ -1248,6 +1238,76 @@ export function isRenamedTag(written: string, resolved: unknown): boolean {
     typeof resolved !== 'string' ||
     resolved.toLowerCase() !== written.toLowerCase()
   )
+}
+
+export function svgSlotTag(
+  tag: string | undefined,
+  overrides?: Record<string, unknown> | null
+): string {
+  if (!tag) {
+    return ''
+  }
+  var ov = get(overrides, tag, undefined)
+  if (!ov) {
+    return tag
+  }
+  if (typeof ov === 'function') {
+    return ''
+  }
+  if (typeof ov === 'string') {
+    return isRenamedTag(tag, ov) ? '' : tag
+  }
+  if (typeof ov === 'object') {
+    if ('render' in ov || 'setup' in ov || '$$typeof' in ov) {
+      return ''
+    }
+    if ('component' in ov && ov.component !== undefined) {
+      return isRenamedTag(tag, ov.component) ? '' : tag
+    }
+    if ('props' in ov) {
+      return tag
+    }
+    return ''
+  }
+  return tag
+}
+
+var SVG_SLOT_ATTR_TAGS = new Set(['image', 'img', 'input', 'source', 'video'])
+var SVG_SLOT_URL_ATTRS = new Set([
+  'href',
+  'poster',
+  'src',
+  'srcset',
+  'xlink:href',
+  'xlinkhref',
+])
+
+export function screenOverriddenSvgAttrs(
+  attrs: Record<string, unknown> | undefined,
+  tag: string,
+  overrides?: Record<string, unknown> | null
+): Record<string, unknown> | undefined {
+  if (
+    !(attrs && overrides && SVG_SLOT_ATTR_TAGS.has(tag.toLowerCase())) ||
+    svgSlotTag(tag, overrides) === tag
+  ) {
+    return attrs
+  }
+  var kept: Record<string, unknown> | undefined
+  for (var key in attrs) {
+    var val = attrs[key]
+    if (
+      typeof val === 'string' &&
+      SVG_SLOT_URL_ATTRS.has(stripSolidPrefix(key).toLowerCase()) &&
+      sanitizer(val, '', key) === null
+    ) {
+      if (kept === undefined) {
+        kept = { ...attrs }
+      }
+      delete kept[key]
+    }
+  }
+  return kept || attrs
 }
 
 export function containsTagfilterTag(text: string): boolean {

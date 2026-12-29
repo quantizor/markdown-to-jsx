@@ -83,7 +83,7 @@ function render(
         ? util.decodeEntityReferences(node.lang)
         : ''
       const codeProps = {
-        ...util.withoutHandlerSource('code', node.attrs, options.overrides),
+        ...util.withoutHandlerSource(node.attrs),
         class: decodedLang ? `language-${decodedLang} lang-${decodedLang}` : '',
       } as Record<string, unknown>
       return h('pre', {}, h('code', codeProps, node.text))
@@ -139,11 +139,10 @@ function render(
         )
       }
 
-      const attrs = util.withoutHandlerSource(
+      const attrs = util.screenOverriddenSvgAttrs(
+        util.withoutHandlerSource(node.attrs),
         node.tag,
-        node.attrs,
-        options.overrides,
-        getTag
+        options.overrides
       )
       const rawOuter = htmlNode._rawOuter
       const isRawOuter = rawOuter !== undefined
@@ -186,9 +185,10 @@ function render(
           })
         }
         const parseOptions = parse.toParseOptions({
+          evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
-          slugify: options.slugify,
           sanitizer: sanitize,
+          slugify: options.slugify,
           tagfilter: true,
         })
         const cleanedText = util.normalizeJsxReparseText(
@@ -274,11 +274,10 @@ function render(
       }
 
       return h(htmlNode.tag, {
-        ...util.withoutHandlerSource(
+        ...util.screenOverriddenSvgAttrs(
+          util.withoutHandlerSource(htmlNode.attrs),
           htmlNode.tag,
-          htmlNode.attrs,
-          options.overrides,
-          getTag
+          options.overrides
         ),
       })
     }
@@ -287,7 +286,12 @@ function render(
       const src =
         node.target === null
           ? null
-          : util.sanitizeAndEncodeUrlTarget(node.target, sanitize, 'img', 'src')
+          : util.sanitizeAndEncodeUrlTarget(
+              node.target,
+              sanitize,
+              util.svgSlotTag('img', options.overrides),
+              'src'
+            )
       return h('img', {
         alt: node.alt && node.alt.length > 0 ? node.alt : undefined,
         title: node.title || undefined,
@@ -592,13 +596,6 @@ export function astToJSX(
     }
     for (const key in jsxProps) {
       const value = jsxProps[key]
-      if (
-        value === true &&
-        typeof finalTag === 'string' &&
-        key.startsWith('on')
-      ) {
-        delete jsxProps[key]
-      }
       if (
         key !== 'innerHTML' &&
         typeof value === 'string' &&

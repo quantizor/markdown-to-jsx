@@ -625,8 +625,8 @@ const md = `<DatePicker timezone="UTC+5" startTime={1514579720511} />`
 - **JSX props are intelligently parsed** (v9.1+) on a capitalized tag that matches a key in `overrides`:
   - Arrays and objects: `data={[1, 2, 3]}` → parsed as `[1, 2, 3]`
   - Booleans: `enabled={true}` → parsed as `true`
-  - Functions: `onClick={() => ...}` → kept as string for security (use [renderRule](#optionsrenderrule) for case-by-case handling, or see [evalUnserializableExpressions](#optionsevalunserializableexpressions))
-  - Complex expressions: `value={someVar}` → kept as string
+  - Event handlers: `onClick={() => ...}` and other non-function `on*` props (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) → kept on the parsed node for [renderRule](#optionsrenderrule) and `parser()`, and dropped before rendering in every compiler unless opt-in [evalUnserializableExpressions](#optionsevalunserializableexpressions) evaluates them to real functions
+  - Other unserializable expressions: non-`on*` functions (`renderRow={() => ...}`) and variables (`value={someVar}`) → still arrive as strings
 - **A tag with no matching key is HTML**, whatever its casing: every attribute value stays as written, `{…}` included, and event handlers are removed. `<Table data={[1, 2, 3]} />` with no `Table` key gives `data="{[1, 2, 3]}"`. To receive parsed props, in a component or in [renderRule](#optionsrenderrule), list the tag in `overrides`.
 - Some props are preserved: `a` (`href`, `title`), `img` (`src`, `alt`, `title`), `input[type="checkbox"]` (`checked`, `readonly`), `ol` (`start`), `td`/`th` (`style`)
 - Element mappings: `span` for inline text, `code` for inline code, `pre > code` for code blocks
@@ -817,13 +817,13 @@ Removed before rendering:
 
 - Inline event handlers: `onclick`, `onerror`, `onload`, and any other `on*` attribute.
 - URL attributes carrying a `javascript:`, `vbscript:`, or non-image `data:` scheme, in `href`, `src`, `action`, `formaction`, `poster`, `cite`, `background`, `data`, `longdesc`, and `xlink:href` (or `xlinkHref`). Schemes hidden behind HTML entities such as `java&#9;script:` or a semicolon-less `&#106avascript:` are decoded and caught too.
-- SVG data URLs (`data:image/svg+xml`) in those attributes, except an image source: `img` `src` and `srcset`, `source` `src` and `srcset`, `video` `poster`, `input` `src`, and `image` `src`, `srcset`, `href`, and `xlink:href`. A `<meta>` refresh URL counts as a link.
+- SVG data URLs (`data:image/svg+xml`) in those attributes, except an image source (unless `overrides` maps that tag to a component or another tag): `img` `src` and `srcset`, `source` `src` and `srcset`, `video` `poster`, `input` `src`, and `image` `src`, `srcset`, `href`, and `xlink:href`. A `<meta>` refresh URL counts as a link.
 - The `content` attribute of a `<meta>` refresh whose URL carries one of those schemes, such as `content="0;url=javascript:alert(1)"`.
 - The `srcdoc` attribute, on any tag.
 - A `style` attribute that loads one of those schemes (`background:url(javascript:…)`, `image-set(…)`) or uses a legacy script hook (`expression()`, `-moz-binding`, `behavior`), including when CSS comments or escapes hide it.
 - Attributes that only mean something to a framework: `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, `ref`, and `children` (kept on your own components), plus anything above behind a Solid `attr:`, `prop:`, or `bool:` prefix.
 
-Kept: safe attributes with their original formatting, `data:image` URLs, and event handlers you pass as expressions to your own components (`<MyButton onClick={fn} />`, where `MyButton` is an `overrides` key) along with bare boolean props on them (`<MyButton onClick />`). React, React Native, and Solid give the component the handler as a string prop. Wherever the handler would land on a real element, it is dropped: in HTML and markdown output, under an override that renders an element (`{ component: 'a' }`), and in Vue, which passes a component's undeclared props on to its root element.
+Kept: safe attributes with their original formatting, `data:image` URLs, and non-handler props passed as expressions to your own components (`<Table data={[1, 2, 3]} />`, where `Table` is an `overrides` key). Non-function `on*` event handler attributes (including brace expressions such as `<MyButton onClick={fn} />` and bare boolean props such as `<MyButton onClick />`) stay on the parsed node for `renderRule` and `parser()`, and are dropped before rendering in every compiler (React, React Native, Solid, Vue, HTML, and markdown) so a component that spreads its props onto a DOM element cannot execute them; real function handlers produced when `evalUnserializableExpressions: true` is opted into still reach the component.
 
 Dangerous tag names (`script`, `iframe`, `style`, and similar) are escaped separately by the [`tagfilter`](#all-options) option, which is on by default.
 
@@ -1149,7 +1149,7 @@ The AST consists of the following node types (use `RuleType` to check node types
 The parser intelligently parses JSX prop values on a capitalized tag that matches a key in `overrides`; every other tag keeps each value as written:
 
 - Arrays/objects are parsed via `JSON.parse()`: `rows={[["a", "b"]]}` → `attrs.rows = [["a", "b"]]`
-- Functions are kept as strings for security: `onClick={() => ...}` → `attrs.onClick = "() => ..."`
+- Non-function `on*` event handler props (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) stay on the parsed AST for `renderRule` and `parser()` (`onClick={() => ...}` → `attrs.onClick = "() => ..."`) and are dropped before rendering in every compiler unless `evalUnserializableExpressions: true` evaluates them to real functions; non-`on*` functions (`renderRow={() => ...}`) and variables (`value={someVar}`) still arrive as strings
 - Booleans are parsed: `enabled={true}` → `attrs.enabled = true`
 
 #### Example AST Structure
@@ -1260,7 +1260,7 @@ const Table = ({ columns, data, ...props }) => {
 }
 ```
 
-**Function props are kept as strings** for security, on a capitalized tag listed in `overrides`; any other tag is HTML and loses its event handlers. Use [renderRule](#optionsrenderrule) for case-by-case handling, or see [evalUnserializableExpressions](#optionsevalunserializableexpressions) for opt-in eval.
+**Event handler props are dropped before rendering.** Non-function `on*` event handler props (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) stay on the parsed node for [renderRule](#optionsrenderrule) and `parser()` and are dropped before rendering in every compiler unless opt-in [evalUnserializableExpressions](#optionsevalunserializableexpressions) evaluates them to real functions. Non-`on*` unserializable expressions (including non-handler functions like `renderRow={() => ...}` and variables like `value={someVar}`) still arrive as strings.
 
 **HTML indentation:** You can indent the HTML in your markdown freely. Leading whitespace in an HTML block is trimmed based on the first line's indentation, so indented lines inside it are not read as code blocks.
 

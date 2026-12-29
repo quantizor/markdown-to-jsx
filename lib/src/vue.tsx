@@ -81,10 +81,10 @@ const renderers: NodeRenderers = {
       ? h('pre', { key: state.key }, node.text)
       : null,
 
-  [RuleType.codeBlock]: (node, { h, state, options }) => {
+  [RuleType.codeBlock]: (node, { h, state }) => {
     const decodedLang = node.lang ? util.decodeEntityReferences(node.lang) : ''
     const codeProps = {
-      ...util.withoutHandlerSource('code', node.attrs, options.overrides),
+      ...util.withoutHandlerSource(node.attrs),
       class: decodedLang ? `language-${decodedLang} lang-${decodedLang}` : '',
     } as Record<string, unknown>
     return h('pre', { key: state.key }, h('code', codeProps, node.text))
@@ -138,9 +138,9 @@ const renderers: NodeRenderers = {
       )
     }
 
-    const attrs = util.withoutHandlerSource(
+    const attrs = util.screenOverriddenSvgAttrs(
+      util.withoutHandlerSource(node.attrs),
       node.tag,
-      node.attrs,
       options.overrides
     )
     const rawOuter = node._rawOuter
@@ -186,9 +186,10 @@ const renderers: NodeRenderers = {
       }
 
       const parseOptions = parse.toParseOptions({
+        evalUnserializableExpressions: options.evalUnserializableExpressions,
         overrides: options.overrides,
-        slugify: options.slugify,
         sanitizer: sanitize,
+        slugify: options.slugify,
         tagfilter: true,
       })
       const cleanedText = util.normalizeJsxReparseText(
@@ -275,15 +276,24 @@ const renderers: NodeRenderers = {
     }
     return h(node.tag, {
       key: state.key,
-      ...util.withoutHandlerSource(node.tag, node.attrs, options.overrides),
+      ...util.screenOverriddenSvgAttrs(
+        util.withoutHandlerSource(node.attrs),
+        node.tag,
+        options.overrides
+      ),
     })
   },
 
-  [RuleType.image]: (node, { h, state, sanitize }) => {
+  [RuleType.image]: (node, { h, options, sanitize, state }) => {
     const src =
       node.target === null
         ? null
-        : util.sanitizeAndEncodeUrlTarget(node.target, sanitize, 'img', 'src')
+        : util.sanitizeAndEncodeUrlTarget(
+            node.target,
+            sanitize,
+            util.svgSlotTag('img', options.overrides),
+            'src'
+          )
     return h('img', {
       key: state.key,
       alt: node.alt || undefined,

@@ -132,7 +132,7 @@ declare namespace MarkdownToJSX {
   export interface CodeBlockNode {
     type: typeof RuleType.codeBlock
     /** HTML attributes for the code block */
-    attrs?: React.JSX.IntrinsicAttributes
+    attrs?: React.JSX.IntrinsicAttributes & Record<string, unknown>
     /** Programming language identifier */
     lang?: string
     /** Code content */
@@ -152,6 +152,7 @@ declare namespace MarkdownToJSX {
    * Footnote definition node (not rendered, stored in refCollection)
    */
   export interface FootnoteNode {
+    _label?: string
     type: typeof RuleType.footnote
   }
 
@@ -353,10 +354,12 @@ declare namespace MarkdownToJSX {
     _rawClose?: string
     /** @internal Full span including own opener through closer; JSX/component re-parse only */
     _rawOuter?: string
-    /** @internal The span the JSX renderers re-parse in place of `_rawOuter` (or `_rawBody`); undefined when the screen cut no `children` attribute */
+    /** @internal The span the JSX renderers re-parse in place of `_rawOuter` (or `_rawBody`); undefined when the screen cut no `children` attribute or kept registered-tag handler attribute */
     _reparseSource?: string
     /** @internal `_rawBody` embeds this node's own closing tag as literal text; the HTML compiler emits its own `</tag>` */
     _emitOwnClose?: boolean
+    /** @internal Type 7 verbatim block broke onto a new line after the opener */
+    _openerNewline?: boolean
     /** @deprecated This property will be removed in a future major version. */
     text?: string | undefined
     /** HTML tag name */
@@ -535,7 +538,10 @@ declare namespace MarkdownToJSX {
      * attribute value as written.
      *
      * When disabled (default), unserializable expressions remain as strings that can be
-     * safely inspected or handled on a case-by-case basis via custom renderRule logic.
+     * safely inspected or handled on a case-by-case basis via custom `renderRule` logic.
+     * Non-function `on*` handler attributes stay on the parsed AST for `parser()` and
+     * `renderRule`, and are dropped before rendering in every compiler unless
+     * `evalUnserializableExpressions: true` evaluates them to functions.
      *
      * @default false
      */

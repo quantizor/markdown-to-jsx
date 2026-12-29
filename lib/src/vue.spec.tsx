@@ -3134,7 +3134,7 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '<p>&lt;a title="?&gt;</p>',
+      '<div><p>&lt;a title="?&gt;&lt;!--[^1]: <img></img></p><div></div></div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
@@ -3142,11 +3142,11 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '- </div x={a ><img src=x onerror=alert(1)>}>    <b onclick=alert(1)>b</b>',
-      '<ul><li><div></div><pre><code>&lt;b onclick=alert(1)&gt;b&lt;/b&gt;</code></pre></li></ul>',
+      '<ul><li><div><b>b</b></div></li></ul>',
     ],
     [
       '<div x={a><a title="</textarea>[^1]: ![a](javascript:alert(1))\nprop:innerHTML="x<img src=x onerror=alert(1)>"](onclick={alert(1)}',
-      '<div></div>',
+      '<div>&lt;a title="&lt;/textarea&gt;[^1]: <img></img> prop:innerHTML="x&lt;img src=x onerror=alert(1)&gt;"](onclick={alert(1)}</div>',
     ],
     [
       '![<!---></span ](javascript:alert(1))>![a"--><img src=x onerror=alert(1)>](/x)',
@@ -3230,6 +3230,18 @@ describe('markup a browser reads differently from the parser', () => {
     [
       '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
       '<p>foo ?&gt;- <span>&lt;script&gt;f&lt;/script&gt;</span><img></img> onclick=alert(1)</p>',
+    ],
+    [
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>',
+      '<div><blockquote><div>&lt;title title="&lt;img onerror=1&gt;"&gt; &lt;/div&gt;</div></blockquote><p>&lt;script&gt;window.__pwned=1&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<a title="x\n\n<script>alert(1)</script>',
+      '<div><div>&lt;a title="x</div><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
+      '<div><div>&lt;title title="&lt;img onerror=1&gt;"&gt;</div><p>&lt;/title a="</p><p>&lt;script&gt;alert(1)&lt;/script&gt;"</p></div>',
     ],
   ])('renders %j as %j with no handler prop', (input, expected) => {
     const result = compiler(input)
@@ -3350,6 +3362,15 @@ describe('markup a browser reads differently from the parser', () => {
       },
       '<Img></Img>',
       ['onclick=function'],
+    ],
+    [
+      '<div>\n<Btn onClick={() => 1}>x</Btn>\n</div>',
+      {
+        evalUnserializableExpressions: true,
+        overrides: { Btn: { props: {} } },
+      },
+      '<div><Btn>x</Btn></div>',
+      ['onClick=function'],
     ],
   ])('with its options keeps %j and %j as %j with props %j', (input, options, expected, handlers) => {
     const result = compiler(input, options)
@@ -3477,7 +3498,7 @@ describe('a capitalized tag an override matches is a component, and every other 
     expect(handlerProps(result)).toEqual([])
   })
 
-  it('drops the handler of a capitalized tag an override makes a component, since Vue writes an undeclared prop onto its root element', async () => {
+  it('drops the non-function handler of a capitalized tag an override makes a component', async () => {
     const result = compiler('<Btn onclick={alert(1)}>x</Btn>', {
       overrides: { Btn: Box },
     })

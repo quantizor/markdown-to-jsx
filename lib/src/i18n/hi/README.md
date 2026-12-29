@@ -625,8 +625,8 @@ const md = `<DatePicker timezone="UTC+5" startTime={1514579720511} />`
 - **JSX props को बुद्धिमानी से पार्स किया जाता है** (v9.1+), उस बड़े अक्षर वाले टैग पर जो `overrides` की किसी key से मैच होता है:
   - Arrays और objects: `data={[1, 2, 3]}` → `[1, 2, 3]` के रूप में पार्स किया गया
   - Booleans: `enabled={true}` → `true` के रूप में पार्स किया गया
-  - Functions: `onClick={() => ...}` → सुरक्षा के लिए स्ट्रिंग के रूप में रखा गया (केस-बाई-केस हैंडलिंग के लिए [renderRule](#optionsrenderrule) का उपयोग करें, या [evalUnserializableExpressions](#optionsevalunserializableexpressions) देखें)
-  - जटिल expressions: `value={someVar}` → स्ट्रिंग के रूप में रखा गया
+  - Event handlers: `onClick={() => ...}` और अन्य गैर-फ़ंक्शन `on*` props (ब्रेस एक्सप्रेशन, स्ट्रिंग, और सादे बूलियन, `attr:on*`, `bool:on*`, और `prop:on*` सहित) → [renderRule](#optionsrenderrule) और `parser()` के लिए पार्स किए गए नोड पर बने रहते हैं, और हर कंपाइलर में रेंडरिंग से पहले हटा दिए जाते हैं जब तक opt-in [evalUnserializableExpressions](#optionsevalunserializableexpressions) उन्हें असली फ़ंक्शन में eval न करे
+  - अन्य अनसीरियलाइज़ेबल एक्सप्रेशन: गैर-`on*` फ़ंक्शन (`renderRow={() => ...}`) और वेरिएबल (`value={someVar}`) → अभी भी स्ट्रिंग के रूप में पहुँचते हैं
 - **जिस टैग की कोई मैचिंग key नहीं है वह HTML है**, उसका केस कुछ भी हो: हर एट्रिब्यूट मान जैसा लिखा गया है वैसा ही रहता है, `{…}` सहित, और इवेंट हैंडलर हटा दिए जाते हैं। `Table` key के बिना `<Table data={[1, 2, 3]} />` से `data="{[1, 2, 3]}"` मिलता है। पार्स किए गए props पाने के लिए, कंपोनेंट में या [renderRule](#optionsrenderrule) में, टैग को `overrides` में सूचीबद्ध करें।
 - कुछ props संरक्षित हैं: `a` (`href`, `title`), `img` (`src`, `alt`, `title`), `input[type="checkbox"]` (`checked`, `readonly`), `ol` (`start`), `td`/`th` (`style`)
 - एलिमेंट मैपिंग: इनलाइन टेक्स्ट के लिए `span`, इनलाइन कोड के लिए `code`, कोड ब्लॉक्स के लिए `pre > code`
@@ -817,13 +817,13 @@ compiler('[foo](javascript:alert("foo"))', {
 
 - इनलाइन इवेंट हैंडलर: `onclick`, `onerror`, `onload`, और कोई भी अन्य `on*` एट्रिब्यूट।
 - `href`, `src`, `action`, `formaction`, `poster`, `cite`, `background`, `data`, `longdesc`, और `xlink:href` (या `xlinkHref`) में `javascript:`, `vbscript:`, या गैर-छवि `data:` scheme वाले URL एट्रिब्यूट। HTML एंटिटीज़ के पीछे छिपे schemes, जैसे `java&#9;script:` या अर्धविराम-रहित `&#106avascript:`, को भी डिकोड करके पकड़ा जाता है।
-- इन एट्रिब्यूट में SVG data URLs (`data:image/svg+xml`), इमेज स्रोत को छोड़कर: `img` का `src` और `srcset`, `source` का `src` और `srcset`, `video` का `poster`, `input` का `src`, और `image` का `src`, `srcset`, `href` और `xlink:href`। `<meta>` रिफ़्रेश URL को लिंक माना जाता है।
+- इन एट्रिब्यूट में SVG data URLs (`data:image/svg+xml`), इमेज स्रोत को छोड़कर (जब तक `overrides` उस टैग को किसी कंपोनेंट या किसी अन्य टैग पर मैप न करे): `img` का `src` और `srcset`, `source` का `src` और `srcset`, `video` का `poster`, `input` का `src`, और `image` का `src`, `srcset`, `href` और `xlink:href`। `<meta>` रिफ़्रेश URL को लिंक माना जाता है।
 - किसी `<meta>` रीफ़्रेश का `content` एट्रिब्यूट, जब उसके URL में इनमें से कोई scheme हो, जैसे `content="0;url=javascript:alert(1)"`।
 - किसी भी टैग पर `srcdoc` एट्रिब्यूट।
 - ऐसा `style` एट्रिब्यूट जो इनमें से कोई scheme लोड करता है (`background:url(javascript:…)`, `image-set(…)`) या कोई पुराना स्क्रिप्ट हुक इस्तेमाल करता है (`expression()`, `-moz-binding`, `behavior`), तब भी जब CSS टिप्पणियाँ या escapes उसे छिपाते हैं।
 - वे एट्रिब्यूट जिनका अर्थ केवल किसी फ़्रेमवर्क के लिए होता है: `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, `ref`, और `children` (आपके अपने कंपोनेंट्स पर रखा जाता है), साथ ही Solid के `attr:`, `prop:`, या `bool:` उपसर्ग के पीछे ऊपर बताई गई कोई भी चीज़।
 
-रखा गया: अपने मूल स्वरूप के साथ सुरक्षित एट्रिब्यूट, `data:image` URLs, और वे इवेंट हैंडलर जिन्हें आप अपने स्वयं के कंपोनेंट्स को एक्सप्रेशन के रूप में पास करते हैं (`<MyButton onClick={fn} />`, जहाँ `MyButton` एक `overrides` कुंजी है), साथ ही उन पर सादे बूलियन props (`<MyButton onClick />`)। React, React Native और Solid कंपोनेंट को हैंडलर एक स्ट्रिंग prop के रूप में देते हैं। जहाँ भी हैंडलर किसी असली एलिमेंट पर पहुँचता, वहाँ उसे हटा दिया जाता है: HTML और markdown आउटपुट में, ऐसे override में जो एलिमेंट रेंडर करता है (`{ component: 'a' }`), और Vue में, जो कंपोनेंट के अघोषित props को उसके रूट एलिमेंट तक पहुँचा देता है।
+रखा गया: अपने मूल स्वरूप के साथ सुरक्षित एट्रिब्यूट, `data:image` URLs, और आपके स्वयं के कंपोनेंट्स को एक्सप्रेशन के रूप में पास किए गए गैर-हैंडलर props (`<Table data={[1, 2, 3]} />`, जहाँ `Table` एक `overrides` कुंजी है)। गैर-फ़ंक्शन `on*` इवेंट हैंडलर एट्रिब्यूट (ब्रेस एक्सप्रेशन जैसे `<MyButton onClick={fn} />` और सादे बूलियन props जैसे `<MyButton onClick />` सहित) `renderRule` और `parser()` के लिए पार्स किए गए नोड पर बने रहते हैं, और हर कंपाइलर (React, React Native, Solid, Vue, HTML और markdown) में रेंडरिंग से पहले हटा दिए जाते हैं ताकि अपने props को DOM एलिमेंट पर फैलाने वाला कंपोनेंट उन्हें निष्पादित न कर सके; `evalUnserializableExpressions: true` चुनने पर बने असली फ़ंक्शन हैंडलर अभी भी कंपोनेंट तक पहुँचते हैं।
 
 खतरनाक टैग नाम (`script`, `iframe`, `style`, और इसी तरह के) [`tagfilter`](#all-options) विकल्प द्वारा अलग से एस्केप किए जाते हैं, जो डिफ़ॉल्ट रूप से सक्रिय है।
 
@@ -1154,7 +1154,7 @@ AST निम्नलिखित नोड प्रकारों से ब
 पार्सर बुद्धिमानी से JSX prop values को पार्स करता है, उस बड़े अक्षर वाले टैग पर जो `overrides` की किसी key से मैच होता है; हर दूसरा टैग हर मान को जैसा लिखा गया है वैसा ही रखता है:
 
 - Arrays/objects को `JSON.parse()` के माध्यम से पार्स किया जाता है: `rows={[["a", "b"]]}` → `attrs.rows = [["a", "b"]]`
-- Functions को सुरक्षा के लिए स्ट्रिंग्स के रूप में रखा जाता है: `onClick={() => ...}` → `attrs.onClick = "() => ..."`
+- गैर-फ़ंक्शन `on*` इवेंट हैंडलर props (ब्रेस एक्सप्रेशन, स्ट्रिंग, और सादे बूलियन, `attr:on*`, `bool:on*`, और `prop:on*` सहित) `renderRule` और `parser()` के लिए पार्स किए गए AST पर बने रहते हैं (`onClick={() => ...}` → `attrs.onClick = "() => ..."`) और हर कंपाइलर में रेंडरिंग से पहले हटा दिए जाते हैं जब तक `evalUnserializableExpressions: true` उन्हें असली फ़ंक्शन में eval न करे; गैर-`on*` फ़ंक्शन (`renderRow={() => ...}`) और वेरिएबल (`value={someVar}`) अभी भी स्ट्रिंग के रूप में पहुँचते हैं
 - Booleans को पार्स किया जाता है: `enabled={true}` → `attrs.enabled = true`
 
 <h4 id="example-ast-structure">उदाहरण AST संरचना</h4>
@@ -1265,7 +1265,7 @@ const Table = ({ columns, data, ...props }) => {
 }
 ```
 
-**Function props को स्ट्रिंग्स के रूप में रखा जाता है** सुरक्षा के लिए, `overrides` में सूचीबद्ध बड़े अक्षर वाले टैग पर; कोई भी अन्य टैग HTML है और अपने इवेंट हैंडलर खो देता है। केस-बाई-केस हैंडलिंग के लिए [renderRule](#optionsrenderrule) का उपयोग करें, या opt-in eval के लिए [evalUnserializableExpressions](#optionsevalunserializableexpressions) देखें।
+**Event handler props रेंडरिंग से पहले हटा दिए जाते हैं।** गैर-फ़ंक्शन `on*` इवेंट हैंडलर props (ब्रेस एक्सप्रेशन, स्ट्रिंग, और सादे बूलियन, `attr:on*`, `bool:on*`, और `prop:on*` सहित) [renderRule](#optionsrenderrule) और `parser()` के लिए पार्स किए गए नोड पर बने रहते हैं और हर कंपाइलर में रेंडरिंग से पहले हटा दिए जाते हैं जब तक opt-in [evalUnserializableExpressions](#optionsevalunserializableexpressions) उन्हें असली फ़ंक्शन में eval न करे। गैर-`on*` अनसीरियलाइज़ेबल एक्सप्रेशन (गैर-हैंडलर फ़ंक्शन जैसे `renderRow={() => ...}` और वेरिएबल जैसे `value={someVar}` सहित) अभी भी स्ट्रिंग के रूप में पहुँचते हैं।
 
 **HTML indentation:** आप अपने markdown में HTML को स्वतंत्र रूप से इंडेंट कर सकते हैं। HTML ब्लॉक में अग्रणी व्हाइटस्पेस पहली लाइन के इंडेंटेशन के आधार पर ट्रिम किया जाता है, इसलिए उसके अंदर की इंडेंट की गई लाइनें कोड ब्लॉक के रूप में नहीं पढ़ी जातीं।
 

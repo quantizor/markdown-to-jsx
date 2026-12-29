@@ -1,14 +1,21 @@
 import { $ } from './constants.ts'
 import {
+  _tagGtUnclosedQuote,
+  findRawTextClose,
   indexOfCi,
   isASCIILetter,
+  isRawTextTag,
   isSafeHtml,
   isType1Block,
+  LT_R,
+  MARKUP_LT_R,
   matchesFolded,
   type ParserInputOptions,
+  parseHTMLTag,
   parseMarkdown,
   parser,
   TYPE1_TAG_NAMES,
+  tagGt,
   textAfterRawCloser,
   toParseOptions,
 } from './parse.ts'
@@ -148,6 +155,9 @@ function writeMarkdown(
     Object.create(null)
   var nonRefCollectionNodes: MarkdownToJSX.ASTNode[] = []
   var foundRefCollection = false
+  var seenBody = false
+  var seenBodyBeforeFootnote = false
+  var seenFootnoteBeforeBody = false
 
   for (var i = 0; i < nodes.length; i++) {
     var node = nodes[i]
@@ -155,12 +165,20 @@ function writeMarkdown(
       refs = node.refs || Object.create(null)
       foundRefCollection = true
       nonRefCollectionNodes.push(node)
+    } else if (node.type === RuleType.footnote) {
+      if (seenBody) {
+        seenBodyBeforeFootnote = true
+      } else {
+        seenFootnoteBeforeBody = true
+      }
     } else if (
-      node.type !== RuleType.footnote &&
       node.type !== RuleType.ref &&
       (node.type !== RuleType.frontmatter ||
         options?.preserveFrontmatter !== false)
     ) {
+      if (node.type !== RuleType.frontmatter) {
+        seenBody = true
+      }
       nonRefCollectionNodes.push(node)
     }
   }
@@ -219,24 +237,67 @@ function writeMarkdown(
   }
 
   const state: CompilerState = {
+    hiddenCloser: null,
     inLink: false,
     options: options || {},
-    references: new Map(),
-    referenceIndex: 1,
     overrides,
+    referenceIndex: 1,
+    references: new Map(),
     renderChild: nestedStatefulRender,
     underscorePlans: new WeakMap(),
   }
 
   var keyOffset = 0
-  var content = ''
+  var refNode: MarkdownToJSX.ReferenceCollectionNode | undefined
+  var frontmatterContent = ''
+  var hasFrontmatter = false
+  var bodyContent = ''
+  var hasBody = false
   for (var ni = 0; ni < nonRefCollectionNodes.length; ni++) {
     var n = nonRefCollectionNodes[ni]
-    if (ni > 0) {
-      content += '\n\n'
+    if (n.type === RuleType.refCollection) {
+      refNode = n
+    } else if (n.type === RuleType.frontmatter && ni === 0) {
+      frontmatterContent = nestedStatefulRender(n, { key: keyOffset++, refs })
+      hasFrontmatter = true
+    } else {
+      if (hasBody) {
+        bodyContent += '\n\n'
+      }
+      bodyContent += nestedStatefulRender(n, { key: keyOffset++, refs })
+      hasBody = true
     }
-    var keyIndex = n.type === RuleType.refCollection ? undefined : keyOffset++
-    content += nestedStatefulRender(n, { key: keyIndex, refs })
+  }
+
+  var content = bodyContent
+  if (refNode !== undefined) {
+    var hadHiddenCloser = state.hiddenCloser !== null
+    var astRaw = seenBody ? scanAstRawOpeners(nodes) : null
+    var placeRefAfterBody =
+      seenBody &&
+      !seenFootnoteBeforeBody &&
+      (hadHiddenCloser ||
+        (astRaw !== null &&
+          astRaw.openAtEnd !== null &&
+          (seenBodyBeforeFootnote || astRaw.hiddenFootnotes !== null)))
+    if (!placeRefAfterBody) {
+      state.hiddenCloser = null
+    }
+    state.neutralizeFootnotes =
+      !placeRefAfterBody && astRaw !== null ? astRaw.hiddenFootnotes : null
+    var refContent = nestedStatefulRender(refNode, { key: undefined, refs })
+    state.neutralizeFootnotes = null
+    if (placeRefAfterBody) {
+      content = hasBody ? `${bodyContent}\n\n${refContent}` : refContent
+    } else {
+      content = hasBody ? `${refContent}\n\n${bodyContent}` : refContent
+    }
+  }
+  if (hasFrontmatter) {
+    content =
+      hasBody || refNode !== undefined
+        ? `${frontmatterContent}\n\n${content}`
+        : frontmatterContent
   }
 
   if (state.options.useReferenceLinks && state.references.size > 0) {
@@ -271,12 +332,16 @@ export const markdown: typeof astToMarkdown = astToMarkdown
 type WriterOptions = Omit<MarkdownCompilerOptions, 'overrides'> &
   Pick<ParserInputOptions, 'overrides'>
 
+type HiddenCloser = string
+
 interface CompilerState {
+  hiddenCloser: HiddenCloser | null
   inLink: boolean
+  neutralizeFootnotes?: Set<string> | null
   options: WriterOptions
-  references: Map<string, { url: string; title?: string }>
-  referenceIndex: number
   overrides?: MarkdownOverrides
+  referenceIndex: number
+  references: Map<string, { url: string; title?: string }>
   renderChild: (
     node: MarkdownToJSX.ASTNode,
     stateWithKey?: MarkdownToJSX.State
@@ -338,7 +403,7 @@ function compileNode(
       return compileHtmlSelfClosing(node, state)
 
     case RuleType.htmlComment:
-      return compileHtmlComment(node)
+      return compileHtmlComment(node, state)
 
     case RuleType.footnoteReference:
       return compileFootnoteReference(node)
@@ -370,7 +435,7 @@ const BACKSLASH_R = /\\/g
 const CODE_BLOCK_MARKUP_R = /[&<[\]`*_~\\|]/g
 const PLAIN_LANG_R = /^[a-zA-Z0-9+#.-]+$/
 const RAW_SCREEN_TRIGGER_R =
-  /[^\t-~] {0,3}>|\][(:]|!\[|<(?:[?!]|pre|script|style|textarea|[a-z][a-z0-9+.-]{1,31}:)/i
+  /[^\t-~] {0,3}>|\][(:]|!\[|<(?:[?!]|\/[a-z]|iframe|noembed|noframes|noscript|plaintext|pre|script|style|textarea|title|xmp|[a-z][a-z0-9+.-]{1,31}:)/i
 const CODE_SPAN_MARKUP_R = /[&<[\]`*_~\\|:.@]/g
 const FOOTNOTE_DESTINATION_BREAK = '<!---->'
 const LABEL_MARKUP_R = /[<[(]/g
@@ -382,10 +447,8 @@ const LABEL_MARKUP_ENTITY: Record<string, string> = {
 const ENTITY_AMPERSAND_R = /&(?=#?\w+;)/g
 const LEFT_BRACKET_R = /\[/g
 const RIGHT_BRACKET_R = /\]/g
-const MARKUP_LT_R = /<(?=[a-zA-Z/!?])/g
 const QUOTE_R = /"/g
 const ALT_BRACKET_OR_BACKSLASH_R = /[[\]\\]/g
-const LT_R = /</g
 const UNREADABLE_DESTINATION_R = /[\s<>\u0000-\u001F\u007F]/
 const CELL_ESCAPE_PAIR_OR_PIPE_R = /\\[\s\S]|\|/g
 const FIRST_WORD_R = /^\s*(\S*)/
@@ -960,16 +1023,115 @@ function linkDestinationEnd(raw: string, start: number): number {
   return raw.length
 }
 
-function screenRawLinks(source: string): string {
+function findCommentCloseEnd(
+  source: string,
+  fromDash: number,
+  fromBang: number
+): number {
+  var dash = source.indexOf('-->', fromDash)
+  var bang = source.indexOf('--!>', fromBang)
+  if (dash === -1) {
+    return bang === -1 ? -1 : bang + 4
+  }
+  return bang === -1 || dash < bang ? dash + 3 : bang + 4
+}
+
+function unclosedTagCloser(): HiddenCloser {
+  return _tagGtUnclosedQuote === $.CHAR_DOUBLE_QUOTE
+    ? '"'
+    : _tagGtUnclosedQuote === $.CHAR_SINGLE_QUOTE
+      ? "'"
+      : '>'
+}
+
+function findHiddenCloserEnd(
+  source: string,
+  closer: HiddenCloser,
+  state: CompilerState
+): number {
+  if (closer === '-->') {
+    return findCommentCloseEnd(source, 0, 0)
+  }
+  if (closer === ']]>') {
+    var ci = source.indexOf(']]>')
+    return ci === -1 ? -1 : ci + 3
+  }
+  if (closer === '"' || closer === "'") {
+    var qi = source.indexOf(closer)
+    if (qi === -1) {
+      return -1
+    }
+    var qGt = tagGt(source, qi + 1, source.length)
+    if (qGt === -1) {
+      state.hiddenCloser = unclosedTagCloser()
+      return -1
+    }
+    return qGt + 1
+  }
+  if (closer === '>') {
+    var gi = tagGt(source, 0, source.length)
+    if (gi === -1) {
+      state.hiddenCloser = unclosedTagCloser()
+      return -1
+    }
+    return gi + 1
+  }
+  var rawAt = findRawTextClose(source, closer, 0)
+  if (rawAt === -1) {
+    return -1
+  }
+  var gt = tagGt(source, rawAt + closer.length + 2, source.length)
+  if (gt === -1) {
+    state.hiddenCloser = unclosedTagCloser()
+    return -1
+  }
+  return gt + 1
+}
+
+function applyHiddenCloser(
+  source: string,
+  closer: HiddenCloser,
+  state: CompilerState
+): string {
+  var end = findHiddenCloserEnd(source, closer, state)
+  if (end === -1) {
+    if (closer === ']]>' && source.indexOf('<') !== -1) {
+      var hiddenRaw = advanceAstRawState(source, null)
+      if (hiddenRaw !== null && hiddenRaw !== '-->' && hiddenRaw !== ']]>') {
+        state.hiddenCloser = hiddenRaw
+      }
+    }
+    return screenRawLinks(source.replace(MARKUP_LT_R, '&lt;'))
+  }
+  var nextCloser: HiddenCloser | null = null
+  if (closer === ']]>' && source.indexOf('<') !== -1) {
+    var sliceRaw = advanceAstRawState(source.slice(0, end), null)
+    if (sliceRaw !== null && sliceRaw !== '-->' && sliceRaw !== ']]>') {
+      nextCloser = sliceRaw
+    }
+  }
+  state.hiddenCloser = nextCloser
+  return (
+    screenRawLinks(source.slice(0, end).replace(MARKUP_LT_R, '&lt;')) +
+    screenRawLinks(source.slice(end), state)
+  )
+}
+
+function screenRawLinks(source: string, state?: CompilerState): string {
+  if (state && state.hiddenCloser !== null) {
+    return applyHiddenCloser(source, state.hiddenCloser, state)
+  }
   if (!RAW_SCREEN_TRIGGER_R.test(source)) {
     return source
   }
   var raw = screenUnendedOpeners(
     screenMarkupBody(
-      screenMarkupBody(screenLineSeparators(source), '<?', '?>'),
+      screenMarkupBody(screenLineSeparators(source), '<?', '?>', state),
       '<![cdata[',
-      ']]>'
-    )
+      ']]>',
+      state
+    ),
+    state
   )
   var length = raw.length
   var contentEnd = length
@@ -1067,7 +1229,14 @@ function screenRawImageAlts(raw: string): string {
     if (paragraphEnd < opener) {
       paragraphEnd = indexOrEnd(raw, '\n\n', opener)
     }
-    if (close < paragraphEnd) {
+    if (
+      close < paragraphEnd &&
+      !(
+        opener > 0 &&
+        raw.charCodeAt(opener - 1) === $.CHAR_LT &&
+        matchesFolded(raw, opener, '![cdata[')
+      )
+    ) {
       out += `${raw.slice(copied, opener)}!&#91;`
       copied = opener + 2
     }
@@ -1116,7 +1285,8 @@ function rawModeOpenerEnd(text: string, at: number): number {
 function screenMarkupBody(
   raw: string,
   opener: string,
-  terminator: string
+  terminator: string,
+  state?: CompilerState
 ): string {
   var length = raw.length
   var out = ''
@@ -1124,37 +1294,399 @@ function screenMarkupBody(
   var at = indexOfCi(raw, opener, 0, length)
   while (at !== -1) {
     var end = indexPast(raw, terminator, at + opener.length)
-    if (end === -1) {
-      break
-    }
-    var lessThan = raw.indexOf('<', raw.indexOf('>', at))
-    while (lessThan !== -1 && lessThan < end) {
-      if (isASCIILetter(raw.charCodeAt(lessThan + 1))) {
-        out += `${raw.slice(copied, lessThan)}&lt;`
-        copied = lessThan + 1
+    var unclosed = end === -1
+    if (unclosed) {
+      if (opener !== '<![cdata[') {
+        break
       }
-      lessThan = raw.indexOf('<', lessThan + 1)
+      end = length
+    }
+    var bodyStart = raw.indexOf('>', at + opener.length)
+    var lessThan = bodyStart === -1 ? -1 : raw.indexOf('<', bodyStart)
+    if (lessThan !== -1 && lessThan < end) {
+      if (unclosed) {
+        out +=
+          raw.slice(copied, lessThan) +
+          raw.slice(lessThan, end).replace(MARKUP_LT_R, '&lt;')
+        copied = end
+      } else {
+        while (lessThan !== -1 && lessThan < end) {
+          if (isASCIILetter(raw.charCodeAt(lessThan + 1))) {
+            var tagNameEnd = lessThan + 2
+            while (
+              tagNameEnd < length &&
+              isAlnumCode(raw.charCodeAt(tagNameEnd))
+            ) {
+              tagNameEnd++
+            }
+            var tagLower = raw.slice(lessThan + 1, tagNameEnd).toLowerCase()
+            var afterTag = tagNameEnd < length ? raw.charCodeAt(tagNameEnd) : -1
+            if (
+              isRawTextTag(tagLower) &&
+              (afterTag === $.CHAR_SPACE ||
+                afterTag === $.CHAR_TAB ||
+                afterTag === $.CHAR_NEWLINE ||
+                afterTag === $.CHAR_CR ||
+                afterTag === $.CHAR_FF ||
+                afterTag === $.CHAR_SLASH ||
+                afterTag === $.CHAR_GT)
+            ) {
+              var openGt = tagGt(raw, tagNameEnd, length)
+              var spanEnd = length
+              if (openGt !== -1) {
+                var rawClose = findRawTextClose(raw, tagLower, openGt + 1)
+                if (rawClose !== -1) {
+                  var rawCloseGt = tagGt(
+                    raw,
+                    rawClose + tagLower.length + 2,
+                    length
+                  )
+                  if (rawCloseGt !== -1) {
+                    spanEnd = rawCloseGt + 1
+                  } else if (state) {
+                    state.hiddenCloser = unclosedTagCloser()
+                  }
+                } else if (state) {
+                  state.hiddenCloser = tagLower
+                }
+              } else if (state) {
+                state.hiddenCloser = unclosedTagCloser()
+              }
+              out +=
+                raw.slice(copied, lessThan) +
+                raw.slice(lessThan, spanEnd).replace(MARKUP_LT_R, '&lt;')
+              copied = spanEnd
+              if (spanEnd >= length) {
+                return out
+              }
+              if (spanEnd >= end) {
+                end = spanEnd
+                break
+              }
+              lessThan = raw.indexOf('<', spanEnd)
+              continue
+            }
+            out += `${raw.slice(copied, lessThan)}&lt;`
+            copied = lessThan + 1
+          }
+          lessThan = raw.indexOf('<', lessThan + 1)
+        }
+      }
+    }
+    if (unclosed) {
+      break
     }
     at = indexOfCi(raw, opener, end, length)
   }
   return copied ? out + raw.slice(copied) : raw
 }
 
-function screenUnendedOpeners(raw: string): string {
+interface ScriptCloseTable {
+  closeAt: Int32Array
+  offsets: number[]
+}
+
+function isTagDelimCode(code: number): boolean {
+  return (
+    code === $.CHAR_SPACE ||
+    code === $.CHAR_TAB ||
+    code === $.CHAR_NEWLINE ||
+    code === $.CHAR_CR ||
+    code === $.CHAR_FF ||
+    code === $.CHAR_SLASH ||
+    code === $.CHAR_GT
+  )
+}
+
+function buildScriptCloseTable(raw: string): ScriptCloseTable {
+  var len = raw.length
+  var offsets: number[] = []
+  var kinds: number[] = []
+  var nextLt = raw.indexOf('<', 0)
+  var nextEnd = raw.indexOf('-->', 0)
+  while (nextLt !== -1 || nextEnd !== -1) {
+    if (nextEnd !== -1 && (nextLt === -1 || nextEnd < nextLt)) {
+      offsets.push(nextEnd)
+      kinds.push(1)
+      nextEnd = raw.indexOf('-->', nextEnd + 3)
+    } else {
+      var lt = nextLt
+      if (raw.startsWith('<!--', lt)) {
+        if (
+          !(raw.startsWith('-->', lt + 2) || raw.startsWith('--->', lt + 2))
+        ) {
+          offsets.push(lt)
+          kinds.push(0)
+        }
+        nextLt = raw.indexOf('<', lt + 4)
+      } else if (
+        raw.charCodeAt(lt + 1) === $.CHAR_SLASH &&
+        matchesFolded(raw, lt + 2, 'script') &&
+        lt + 8 < len &&
+        isTagDelimCode(raw.charCodeAt(lt + 8))
+      ) {
+        offsets.push(lt)
+        kinds.push(3)
+        nextLt = raw.indexOf('<', lt + 9)
+      } else if (
+        matchesFolded(raw, lt + 1, 'script') &&
+        lt + 7 < len &&
+        isTagDelimCode(raw.charCodeAt(lt + 7))
+      ) {
+        offsets.push(lt)
+        kinds.push(2)
+        nextLt = raw.indexOf('<', lt + 8)
+      } else {
+        nextLt = raw.indexOf('<', lt + 1)
+      }
+    }
+  }
+  var count = offsets.length
+  var closeAt = new Int32Array((count + 1) * 3)
+  closeAt[count * 3] = -1
+  closeAt[count * 3 + 1] = -1
+  closeAt[count * 3 + 2] = -1
+  for (var k = count - 1; k >= 0; k--) {
+    var cur = k * 3
+    var next = cur + 3
+    var kind = kinds[k]
+    if (kind === 0) {
+      closeAt[cur] = closeAt[next + 1]
+      closeAt[cur + 1] = closeAt[next + 1]
+      closeAt[cur + 2] = closeAt[next + 2]
+    } else if (kind === 1) {
+      closeAt[cur] = closeAt[next]
+      closeAt[cur + 1] = closeAt[next]
+      closeAt[cur + 2] = closeAt[next]
+    } else if (kind === 2) {
+      closeAt[cur] = closeAt[next]
+      closeAt[cur + 1] = closeAt[next + 2]
+      closeAt[cur + 2] = closeAt[next + 2]
+    } else {
+      closeAt[cur] = offsets[k]
+      closeAt[cur + 1] = offsets[k]
+      closeAt[cur + 2] = closeAt[next + 1]
+    }
+  }
+  return { closeAt, offsets }
+}
+
+function lookupScriptClose(table: ScriptCloseTable, from: number): number {
+  var offsets = table.offsets
+  var lo = 0
+  var hi = offsets.length
+  while (lo < hi) {
+    var mid = (lo + hi) >>> 1
+    if (offsets[mid] < from) {
+      lo = mid + 1
+    } else {
+      hi = mid
+    }
+  }
+  return lo < offsets.length ? table.closeAt[lo * 3] : -1
+}
+
+function screenUnendedOpeners(raw: string, state?: CompilerState): string {
   var length = raw.length
   var nextCloser: Partial<Record<string, number>> = {}
+  var nextHtmlClose: Partial<Record<string, number>> = {}
+  var nextCmClose: Partial<Record<string, number>> = {}
+  var scriptCommentChecked = false
+  var scriptCloseTable: ScriptCloseTable | null = null
   var restartsAt: Uint8Array | undefined
   var lastRestartAt = -1
   var isFirstLine = true
   var isBlockStart = true
   var isRestart = false
+  var scanMidline = raw.indexOf('&lt;') !== -1
+  var cachedNextLt = -2
+  var cachedNextNl = -2
+  var cachedNextBang = -2
+  var cachedNextGt = -2
   var out = ''
   var copied = 0
   for (var at = 0; at < length; at++) {
     if (!isBlockStart && at > lastRestartAt) {
-      at = raw.indexOf('\n', at)
-      if (at === -1) {
-        break
+      if (scanMidline) {
+        if (cachedNextNl !== -1 && cachedNextNl < at) {
+          cachedNextNl = raw.indexOf('\n', at)
+        }
+        var nextNl = cachedNextNl
+        if (cachedNextLt < at) {
+          cachedNextLt = raw.indexOf('<', at)
+          if (cachedNextLt === -1) {
+            scanMidline = false
+          }
+        }
+        var nextLt = cachedNextLt
+        if (nextLt !== -1 && (nextNl === -1 || nextLt < nextNl)) {
+          at = nextLt
+          var midEnd = rawModeOpenerEnd(raw, at)
+          if (midEnd !== -1 && at >= copied) {
+            var midOpener = raw.slice(at + 1, midEnd).toLowerCase()
+            if (
+              midOpener === '!--' ||
+              midOpener === '?' ||
+              midOpener === '![cdata['
+            ) {
+              var midIsComment = midOpener === '!--'
+              var midCloser = RAW_MODE_MARKUP_CLOSER[midOpener] || '>'
+              var midFrom = midIsComment ? at + 2 : midEnd
+              var midCloserAt = nextCloser[midCloser]
+              if (
+                midCloserAt === undefined ||
+                (midCloserAt !== -1 && midCloserAt < midFrom)
+              ) {
+                midCloserAt = nextCloser[midCloser] = indexOfCi(
+                  raw,
+                  midCloser,
+                  midFrom,
+                  length
+                )
+              }
+              var midHiddenEnd: number
+              if (midIsComment) {
+                if (cachedNextBang !== -1 && cachedNextBang < midEnd) {
+                  cachedNextBang = raw.indexOf('--!>', midEnd)
+                }
+                midHiddenEnd =
+                  midCloserAt === -1
+                    ? cachedNextBang
+                    : cachedNextBang !== -1 && cachedNextBang < midCloserAt
+                      ? cachedNextBang
+                      : midCloserAt
+              } else if (midOpener === '?') {
+                if (cachedNextGt !== -1 && cachedNextGt < midEnd) {
+                  cachedNextGt = raw.indexOf('>', midEnd)
+                }
+                midHiddenEnd = cachedNextGt
+              } else {
+                midHiddenEnd = midCloserAt
+              }
+              var midUnclosed = midCloserAt === -1 && midHiddenEnd === -1
+              midHiddenEnd = midHiddenEnd === -1 ? length : midHiddenEnd
+              if ((midIsComment && raw.startsWith('&lt;')) || midUnclosed) {
+                out += `${raw.slice(copied, at)}&lt;`
+                copied = at + 1
+                out += raw
+                  .slice(copied, midHiddenEnd)
+                  .replace(MARKUP_LT_R, '&lt;')
+                copied = midHiddenEnd
+                if (midUnclosed) {
+                  if (state) {
+                    state.hiddenCloser = midIsComment
+                      ? '-->'
+                      : midOpener === '?'
+                        ? '>'
+                        : ']]>'
+                  }
+                  break
+                }
+                at = midHiddenEnd
+                continue
+              }
+            }
+          }
+          if (at >= copied && isASCIILetter(raw.charCodeAt(at + 1))) {
+            var midTagEnd = at + 2
+            while (
+              midTagEnd < length &&
+              isAlnumCode(raw.charCodeAt(midTagEnd))
+            ) {
+              midTagEnd++
+            }
+            var midAfter = midTagEnd < length ? raw.charCodeAt(midTagEnd) : -1
+            if (
+              midAfter === $.CHAR_SPACE ||
+              midAfter === $.CHAR_TAB ||
+              midAfter === $.CHAR_NEWLINE ||
+              midAfter === $.CHAR_CR ||
+              midAfter === $.CHAR_FF ||
+              midAfter === $.CHAR_SLASH ||
+              midAfter === $.CHAR_GT
+            ) {
+              var midTag = raw.slice(at + 1, midTagEnd).toLowerCase()
+              if (isRawTextTag(midTag) && parseHTMLTag(raw, at) === null) {
+                var midOpenGt = tagGt(raw, midTagEnd, length)
+                var midSpanEnd = length
+                if (midOpenGt !== -1) {
+                  var midHtmlClose: number
+                  if (midTag === 'script') {
+                    if (!scriptCommentChecked) {
+                      scriptCommentChecked = true
+                      if (raw.indexOf('<!--', midOpenGt + 1) !== -1) {
+                        scriptCloseTable = buildScriptCloseTable(raw)
+                      }
+                    }
+                    if (scriptCloseTable === null) {
+                      var midCachedScript = nextHtmlClose.script
+                      midHtmlClose =
+                        midCachedScript !== undefined &&
+                        (midCachedScript === -1 || midCachedScript > midOpenGt)
+                          ? midCachedScript
+                          : (nextHtmlClose.script = findRawTextClose(
+                              raw,
+                              'script',
+                              midOpenGt + 1
+                            ))
+                    } else {
+                      midHtmlClose = lookupScriptClose(
+                        scriptCloseTable,
+                        midOpenGt + 1
+                      )
+                    }
+                  } else {
+                    var midCachedHtml = nextHtmlClose[midTag]
+                    midHtmlClose =
+                      midCachedHtml !== undefined &&
+                      (midCachedHtml === -1 || midCachedHtml > midOpenGt)
+                        ? midCachedHtml
+                        : (nextHtmlClose[midTag] = findRawTextClose(
+                            raw,
+                            midTag,
+                            midOpenGt + 1
+                          ))
+                  }
+                  if (midHtmlClose !== -1) {
+                    var midCloseGt = tagGt(
+                      raw,
+                      midHtmlClose + midTag.length + 2,
+                      length
+                    )
+                    if (midCloseGt !== -1) {
+                      midSpanEnd = midCloseGt + 1
+                    } else if (state) {
+                      state.hiddenCloser = unclosedTagCloser()
+                    }
+                  } else if (state) {
+                    state.hiddenCloser = midTag
+                  }
+                } else if (state) {
+                  state.hiddenCloser = unclosedTagCloser()
+                }
+                out +=
+                  raw.slice(copied, at) +
+                  raw.slice(at, midSpanEnd).replace(MARKUP_LT_R, '&lt;')
+                copied = midSpanEnd
+                if (midSpanEnd >= length) {
+                  break
+                }
+                at = midSpanEnd - 1
+                continue
+              }
+            }
+          }
+          continue
+        }
+        if (nextNl === -1) {
+          break
+        }
+        at = nextNl
+      } else {
+        at = raw.indexOf('\n', at)
+        if (at === -1) {
+          break
+        }
       }
     }
     var code = raw.charCodeAt(at)
@@ -1180,6 +1712,79 @@ function screenUnendedOpeners(raw: string): string {
     var isMarkupOpener = opener.charCodeAt(0) === $.CHAR_EXCLAMATION
     var readsAsComment = opener === '?' || isMarkupOpener
     var endsAtTerminator = readsAsComment && !isComment
+    if (opener === 'textarea' || opener === 'style' || opener === 'script') {
+      var htmlCloseAt: number
+      if (opener === 'script') {
+        if (!scriptCommentChecked) {
+          scriptCommentChecked = true
+          if (raw.indexOf('<!--', openerEnd) !== -1) {
+            scriptCloseTable = buildScriptCloseTable(raw)
+          }
+        }
+        if (scriptCloseTable === null) {
+          var cachedScript = nextHtmlClose.script
+          htmlCloseAt =
+            cachedScript !== undefined &&
+            (cachedScript === -1 || cachedScript >= openerEnd)
+              ? cachedScript
+              : (nextHtmlClose.script = findRawTextClose(
+                  raw,
+                  'script',
+                  openerEnd
+                ))
+        } else {
+          htmlCloseAt = lookupScriptClose(scriptCloseTable, openerEnd)
+        }
+      } else {
+        var cachedHtml = nextHtmlClose[opener]
+        htmlCloseAt =
+          cachedHtml !== undefined &&
+          (cachedHtml === -1 || cachedHtml >= openerEnd)
+            ? cachedHtml
+            : (nextHtmlClose[opener] = findRawTextClose(raw, opener, openerEnd))
+      }
+      var cmCloseAt = -1
+      if (htmlCloseAt !== -1) {
+        var cachedCm = nextCmClose[opener]
+        if (
+          cachedCm === undefined ||
+          (cachedCm !== -1 && cachedCm < htmlCloseAt)
+        ) {
+          cachedCm = nextCmClose[opener] = indexOfCi(
+            raw,
+            `</${opener}>`,
+            htmlCloseAt,
+            length
+          )
+        }
+        cmCloseAt = cachedCm
+      }
+      if (cmCloseAt === -1 && (!isFirstLine || isRestart)) {
+        out += `${raw.slice(copied, at)}&lt;`
+        copied = at + 1
+        var rawGt =
+          htmlCloseAt === -1
+            ? -1
+            : tagGt(raw, htmlCloseAt + opener.length + 2, length)
+        var rawHiddenEnd = rawGt === -1 ? length : rawGt
+        out += raw.slice(copied, rawHiddenEnd).replace(MARKUP_LT_R, '&lt;')
+        copied = rawHiddenEnd
+        if (htmlCloseAt === -1) {
+          if (state) {
+            state.hiddenCloser = opener
+          }
+          break
+        }
+        if (rawGt === -1) {
+          if (state) {
+            state.hiddenCloser = unclosedTagCloser()
+          }
+          break
+        }
+        at = rawHiddenEnd
+      }
+      continue
+    }
     var closer =
       RAW_MODE_MARKUP_CLOSER[opener] || (isMarkupOpener ? '>' : `</${opener}>`)
     var closerFrom = isComment ? at + 2 : openerEnd
@@ -1191,26 +1796,41 @@ function screenUnendedOpeners(raw: string): string {
       if (!isFirstLine || isRestart) {
         out += `${raw.slice(copied, at)}&lt;`
         copied = at + 1
-        if (readsAsComment) {
-          var hiddenEnd =
-            isComment || closer === '>' ? -1 : raw.indexOf('>', openerEnd)
-          hiddenEnd = hiddenEnd === -1 ? length : hiddenEnd
-          for (
-            var lessThan = raw.indexOf('<', openerEnd);
-            lessThan !== -1 && lessThan < hiddenEnd;
-            lessThan = raw.indexOf('<', lessThan + 1)
-          ) {
-            var next = raw.charCodeAt(lessThan + 1)
-            if (
-              isASCIILetter(next) ||
-              next === $.CHAR_SLASH ||
-              next === $.CHAR_EXCLAMATION ||
-              next === $.CHAR_QUESTION
-            ) {
-              out += `${raw.slice(copied, lessThan)}&lt;`
-              copied = lessThan + 1
+        var hiddenEnd = length
+        var unclosedCloser: HiddenCloser | null = null
+        if (opener === 'pre') {
+          var preGt = tagGt(raw, openerEnd, length)
+          hiddenEnd = preGt === -1 ? length : preGt
+        } else if (readsAsComment) {
+          if (opener === '?') {
+            var qGt = raw.indexOf('>', openerEnd)
+            hiddenEnd = qGt === -1 ? length : qGt
+            if (qGt === -1) {
+              unclosedCloser = '>'
             }
+          } else if (isComment) {
+            var bangEnd = findCommentCloseEnd(raw, openerEnd, openerEnd)
+            hiddenEnd = bangEnd === -1 ? length : bangEnd
+            if (bangEnd === -1) {
+              unclosedCloser = '-->'
+            }
+          } else {
+            hiddenEnd = length
+            unclosedCloser = opener === '![cdata[' ? ']]>' : '>'
           }
+        } else {
+          hiddenEnd = openerEnd
+        }
+        out += raw.slice(copied, hiddenEnd).replace(MARKUP_LT_R, '&lt;')
+        copied = hiddenEnd
+        if (unclosedCloser !== null) {
+          if (state) {
+            state.hiddenCloser = unclosedCloser
+          }
+          break
+        }
+        if (hiddenEnd > at) {
+          at = hiddenEnd
         }
       }
     } else if (endsAtTerminator) {
@@ -1219,7 +1839,23 @@ function screenUnendedOpeners(raw: string): string {
       restartsAt[closerAt + closer.length] = 1
     }
   }
-  return copied ? out + raw.slice(copied) : raw
+  var result = copied ? out + raw.slice(copied) : raw
+  for (var tail = result.length - 1; tail >= 0; tail--) {
+    var tc = result.charCodeAt(tail)
+    if (tc === $.CHAR_GT) {
+      break
+    }
+    if (tc === $.CHAR_LT) {
+      if (
+        result.charCodeAt(tail + 1) === $.CHAR_SLASH &&
+        isASCIILetter(result.charCodeAt(tail + 2))
+      ) {
+        result = `${result.slice(0, tail)}&lt;${result.slice(tail + 1)}`
+      }
+      break
+    }
+  }
+  return result
 }
 
 const ESCAPING_BACKSLASH_R = /\\(?=[!-/:-@[-`{-~]|$)/g
@@ -1493,7 +2129,10 @@ function compileHtmlBlock(
   const tag = getTag(defaultTag, state.overrides)
 
   if (node._isClosingTag) {
-    return `</${tag}>${screenRawLinks(node._rawBody || '')}`
+    return (
+      screenRawLinks(`</${tag}>`, state) +
+      screenRawLinks(node._rawBody || '', state)
+    )
   }
 
   const attrText =
@@ -1510,14 +2149,14 @@ function compileHtmlBlock(
     node._rawOuter !== undefined &&
     attrText === undefined
   ) {
-    return screenRawLinks(node._rawOuter)
+    return screenRawLinks(node._rawOuter, state)
   }
 
   const overrideProps = getOverrideProps(defaultTag, state.overrides)
   let attrs: string
   if (node._rawAttrs === undefined) {
     attrs = compileAttributes({
-      ...withoutHandlerSource(defaultTag, node.attrs, state.overrides),
+      ...withoutHandlerSource(node.attrs),
       children: false,
       ...overrideProps,
     })
@@ -1542,27 +2181,46 @@ function compileHtmlBlock(
         isType1Block(defaultTag.toLowerCase()))
     ) {
       return screenRawLinks(
-        `<${tag}${attrs}>${node._rawBody || ''}${isVoid ? '' : `</${tag}>`}${textAfterRawCloser(node._rawClose)}`
+        `<${tag}${attrs}>${node._rawBody || ''}${isVoid ? '' : `</${tag}>`}${textAfterRawCloser(node._rawClose)}`,
+        state
       )
     }
+    const rawBody = node._rawBody || ''
+    const sep =
+      node._openerNewline &&
+      !node._rawClose &&
+      rawBody.charCodeAt(0) !== $.CHAR_NEWLINE
+        ? '\n'
+        : ''
     return screenRawLinks(
-      `<${tag}${attrs}>${node._rawBody || ''}${node._rawClose || ''}`
+      `<${tag}${attrs}>${sep}${rawBody}${node._rawClose || ''}`,
+      state
     )
   }
   if (node.text) {
     return screenRawLinks(
-      `<${tag}${attrs}>${node.text}${isVoid ? '' : `</${tag}>`}`
+      `<${tag}${attrs}>${node.text}${isVoid ? '' : `</${tag}>`}`,
+      state
     )
   }
 
+  const openTag = screenRawLinks(`<${tag}${attrs}>`, state)
   const content =
     node.children && node.children.length > 0
       ? `\n${node.children.map(child => state.renderChild(child, _emptyState)).join('\n')}\n`
       : attrText === undefined || isVoid
         ? ''
         : compileElementText(attrText)
-  const closingTag = isVoid ? '' : `</${tag}>`
-  return `${screenRawLinks(`<${tag}${attrs}>`)}${content}${closingTag}`
+  const omitClose =
+    isVoid ||
+    (node._verbatim &&
+      !node._emitOwnClose &&
+      !node._rawClose &&
+      attrText === undefined &&
+      !(node.children && node.children.length > 0) &&
+      isRawTextTag(defaultTag.toLowerCase()))
+  const closingTag = omitClose ? '' : screenRawLinks(`</${tag}>`, state)
+  return `${openTag}${content}${closingTag}`
 }
 
 function compileHtmlSelfClosing(
@@ -1570,14 +2228,14 @@ function compileHtmlSelfClosing(
   state: CompilerState
 ): string {
   if (node._isClosingTag) {
-    return node._rawClose || `</${node.tag}>`
+    return screenRawLinks(node._rawClose || `</${node.tag}>`, state)
   }
   const attrText =
     node.attrs !== undefined && node.attrs.children !== undefined
       ? childrenAttrContent(node.attrs.children, null)
       : undefined
   if (node._rawOpen && attrText === undefined) {
-    return screenRawLinks(node._rawOpen)
+    return screenRawLinks(node._rawOpen, state)
   }
   const defaultTag = node.tag || 'div'
   const tag = getTag(defaultTag, state.overrides)
@@ -1586,23 +2244,28 @@ function compileHtmlSelfClosing(
     ? rawOpenTagAttrs(node._rawOpen, defaultTag.length) +
       compileAttributes(overrideProps)
     : compileAttributes({
-        ...withoutHandlerSource(defaultTag, node.attrs, state.overrides),
+        ...withoutHandlerSource(node.attrs),
         children: false,
         ...overrideProps,
       })
   if (attrText === undefined) {
-    return `<${tag}${attrs} />`
+    return screenRawLinks(`<${tag}${attrs} />`, state)
   }
-  return `${screenRawLinks(`<${tag}${attrs}>`)}${
-    isVoidElement(tag) ? '' : `${compileElementText(attrText)}</${tag}>`
+  return `${screenRawLinks(`<${tag}${attrs}>`, state)}${
+    isVoidElement(tag)
+      ? ''
+      : `${compileElementText(attrText)}${screenRawLinks(`</${tag}>`, state)}`
   }`
 }
 
-function compileHtmlComment(node: MarkdownToJSX.HTMLCommentNode): string {
+function compileHtmlComment(
+  node: MarkdownToJSX.HTMLCommentNode,
+  state: CompilerState
+): string {
   if (node.raw) {
-    return screenRawLinks(node.text)
+    return screenRawLinks(node.text, state)
   }
-  var text = screenRawLinks(node.text)
+  var text = screenRawLinks(node.text, state)
   return node._endsWithGT ? `<!--${text}>` : `<!--${text}-->`
 }
 
@@ -1653,26 +2316,242 @@ function screenFootnoteDestination(body: string): string {
     : FOOTNOTE_DESTINATION_BREAK + body
 }
 
+function advanceAstRawState(text: string, open: string | null): string | null {
+  var len = text.length
+  var pos = 0
+  while (pos < len) {
+    if (open !== null) {
+      if (open === '-->') {
+        var cEnd = findCommentCloseEnd(text, pos, pos)
+        if (cEnd === -1) {
+          return open
+        }
+        pos = cEnd
+        open = null
+        continue
+      }
+      if (open === ']]>') {
+        var cdEnd = text.indexOf(']]>', pos)
+        if (cdEnd === -1) {
+          return open
+        }
+        pos = cdEnd + 3
+        open = null
+        continue
+      }
+      var closeAt = findRawTextClose(text, open, pos)
+      if (closeAt === -1) {
+        return open
+      }
+      var closeGt = tagGt(text, closeAt + open.length + 2, len)
+      if (closeGt === -1) {
+        return open
+      }
+      pos = closeGt + 1
+      open = null
+      continue
+    }
+    var lt = text.indexOf('<', pos)
+    if (lt === -1) {
+      return null
+    }
+    if (text.startsWith('<!--', lt)) {
+      var commentEnd = findCommentCloseEnd(text, lt + 2, lt + 4)
+      if (commentEnd === -1) {
+        return '-->'
+      }
+      pos = commentEnd
+      continue
+    }
+    if (matchesFolded(text, lt + 1, '![cdata[')) {
+      var cdataEnd = text.indexOf(']]>', lt + 9)
+      if (cdataEnd === -1) {
+        return ']]>'
+      }
+      pos = cdataEnd + 3
+      continue
+    }
+    var next = lt + 1
+    if (isASCIILetter(text.charCodeAt(next))) {
+      var nameEnd = next + 1
+      while (nameEnd < len && isAlnumCode(text.charCodeAt(nameEnd))) {
+        nameEnd++
+      }
+      if (nameEnd < len) {
+        var afterName = text.charCodeAt(nameEnd)
+        if (
+          afterName === $.CHAR_SPACE ||
+          afterName === $.CHAR_TAB ||
+          afterName === $.CHAR_NEWLINE ||
+          afterName === $.CHAR_CR ||
+          afterName === $.CHAR_FF ||
+          afterName === $.CHAR_SLASH ||
+          afterName === $.CHAR_GT
+        ) {
+          var name = text.slice(next, nameEnd).toLowerCase()
+          if (isRawTextTag(name)) {
+            var gt = tagGt(text, nameEnd, len)
+            if (gt !== -1) {
+              open = name
+              pos = gt + 1
+              continue
+            }
+          }
+        }
+      }
+    }
+    pos = next
+  }
+  return open
+}
+
+function scanAstRawOpeners(nodes: MarkdownToJSX.ASTNode[]): {
+  hiddenFootnotes: Set<string> | null
+  openAtEnd: string | null
+} {
+  var open: string | null = null
+  var seenFootnotes: Set<string> | null = null
+  var hiddenFootnotes: Set<string> | null = null
+
+  function walkList(list: MarkdownToJSX.ASTNode[]): void {
+    for (var i = 0; i < list.length; i++) {
+      walk(list[i])
+    }
+  }
+
+  function walk(node: MarkdownToJSX.ASTNode): void {
+    switch (node.type) {
+      case RuleType.footnote: {
+        var fnLabel = node._label
+        if (fnLabel !== undefined) {
+          if (seenFootnotes === null) {
+            seenFootnotes = new Set()
+          }
+          if (!seenFootnotes.has(fnLabel)) {
+            seenFootnotes.add(fnLabel)
+            if (open !== null) {
+              if (hiddenFootnotes === null) {
+                hiddenFootnotes = new Set()
+              }
+              hiddenFootnotes.add(fnLabel)
+            }
+          }
+        }
+        return
+      }
+      case RuleType.htmlComment:
+        open = advanceAstRawState(
+          node.raw
+            ? node.text
+            : node._endsWithGT
+              ? `<!--${node.text}>`
+              : `<!--${node.text}-->`,
+          open
+        )
+        return
+      case RuleType.htmlSelfClosing:
+        if (node._isClosingTag) {
+          open = advanceAstRawState(node._rawClose || `</${node.tag}>`, open)
+        } else {
+          open = advanceAstRawState(node._rawOpen || `<${node.tag}>`, open)
+        }
+        return
+      case RuleType.htmlBlock: {
+        var tag = node.tag || 'div'
+        if (node._isClosingTag) {
+          open = advanceAstRawState(`</${tag}>${node._rawBody || ''}`, open)
+        } else if (node._verbatim && node._rawOuter !== undefined) {
+          open = advanceAstRawState(node._rawOuter, open)
+        } else if (node._verbatim && (node._rawBody || node._rawClose)) {
+          open = advanceAstRawState(
+            `<${tag}>${node._rawBody || ''}${node._rawClose || ''}`,
+            open
+          )
+        } else if (node.text) {
+          open = advanceAstRawState(
+            `<${tag}>${node.text}${isVoidElement(tag) ? '' : `</${tag}>`}`,
+            open
+          )
+        } else {
+          open = advanceAstRawState(`<${tag}>`, open)
+          if (node.children) {
+            walkList(node.children)
+          }
+          var omitClose =
+            isVoidElement(tag) ||
+            (node._verbatim &&
+              !node._emitOwnClose &&
+              !node._rawClose &&
+              !(node.children && node.children.length > 0) &&
+              isRawTextTag(tag.toLowerCase()))
+          if (!omitClose) {
+            open = advanceAstRawState(`</${tag}>`, open)
+          }
+        }
+        return
+      }
+      case RuleType.paragraph:
+      case RuleType.heading:
+      case RuleType.blockQuote:
+      case RuleType.textFormatted:
+      case RuleType.link:
+        walkList(node.children)
+        return
+      case RuleType.orderedList:
+      case RuleType.unorderedList:
+        for (var li = 0; li < node.items.length; li++) {
+          walkList(node.items[li])
+        }
+        return
+      case RuleType.table:
+        for (var hi = 0; hi < node.header.length; hi++) {
+          walkList(node.header[hi])
+        }
+        for (var ri = 0; ri < node.cells.length; ri++) {
+          for (var ci = 0; ci < node.cells[ri].length; ci++) {
+            walkList(node.cells[ri][ci])
+          }
+        }
+        return
+      default:
+        return
+    }
+  }
+
+  walkList(nodes)
+  return { hiddenFootnotes, openAtEnd: open }
+}
+
 function compileReferenceCollection(
   node: MarkdownToJSX.ReferenceCollectionNode,
   state: CompilerState
 ): string {
-  return Object.entries(node.refs)
+  var savedCloser = state.hiddenCloser
+  var neutralize = state.neutralizeFootnotes
+  var out = Object.entries(node.refs)
     .map(([key, { target, title }]) => {
+      state.hiddenCloser = savedCloser
       var isFootnote = key.charCodeAt(0) === $.CHAR_CARET
-      var destination = isFootnote
-        ? screenFootnoteDestination(
-            compileFootnoteDefinition(target, node.refs, state)
-          )
-        : isSafeDestination(target)
+      var destination: string
+      if (isFootnote) {
+        var compiled = compileFootnoteDefinition(target, node.refs, state)
+        if (neutralize?.has(key)) {
+          compiled = compiled.replace(MARKUP_LT_R, '&lt;')
+        }
+        destination = screenFootnoteDestination(compiled)
+      } else {
+        destination = isSafeDestination(target)
           ? writeDestination(target)
           : '<>'
+      }
       var label = writtenLabel(key)
       return title
         ? `[${label}]: ${destination} "${escapeLinkTitle(title)}"`
         : `[${label}]: ${destination}`
     })
     .join('\n')
+  state.hiddenCloser = null
+  return out
 }
 
 function generateReferenceKey(state: CompilerState): string {
@@ -1680,14 +2559,22 @@ function generateReferenceKey(state: CompilerState): string {
 }
 
 function compileAttributes(attrs: Record<string, unknown>): string {
-  return Object.entries(attrs || {})
-    .map(([key, value]) => {
-      const attrName = key === 'className' ? 'class' : key
-      return typeof value === 'boolean'
-        ? value
-          ? ` ${attrName}`
-          : ''
-        : ` ${attrName}="${String(value).replace(/"/g, '&quot;')}"`
-    })
-    .join('')
+  var out = ''
+  for (var key in attrs) {
+    var value = attrs[key]
+    if (
+      value === undefined ||
+      value === null ||
+      value === false ||
+      typeof value === 'function'
+    ) {
+      continue
+    }
+    var attrName = key === 'className' ? 'class' : key
+    out +=
+      value === true
+        ? ` ${attrName}`
+        : ` ${attrName}="${String(value).replace(QUOTE_R, '&quot;')}"`
+  }
+  return out
 }

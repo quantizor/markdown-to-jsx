@@ -131,9 +131,7 @@ function render(
         ? util.decodeEntityReferences(node.lang)
         : ''
       var codeProps: Record<string, unknown> = node.attrs
-        ? util.htmlAttrsToJSXProps(
-            util.withoutHandlerSource('code', node.attrs, options.overrides)
-          )
+        ? util.htmlAttrsToJSXProps(util.withoutHandlerSource(node.attrs))
         : {}
       codeProps.className = decodedLang
         ? `language-${decodedLang} lang-${decodedLang}`
@@ -195,6 +193,11 @@ function render(
         )
       }
 
+      const nodeAttrs = util.screenOverriddenSvgAttrs(
+        node.attrs,
+        node.tag,
+        options.overrides
+      )
       const rawOuter = htmlNode._rawOuter
       const isRawOuter = rawOuter !== undefined
       const rawSource = isRawOuter
@@ -220,19 +223,19 @@ function render(
           ) {
             var taProps = keyedJsxProps(
               state.key,
-              util.withoutHandlerSource(node.tag, node.attrs, options.overrides)
+              util.withoutHandlerSource(nodeAttrs)
             )
             taProps.defaultValue = util.verbatimText(tagLower, textContent)
             return h(tagLower, taProps)
           }
           if (/<[a-z][^>]{0,100}>/i.test(type1Body)) {
-            var t1Props = keyedJsxProps(state.key, node.attrs)
+            var t1Props = keyedJsxProps(state.key, nodeAttrs)
             t1Props.dangerouslySetInnerHTML = { __html: textContent }
             return hJsx(node.tag, t1Props)
           }
           return hJsx(
             node.tag,
-            keyedJsxProps(state.key, node.attrs),
+            keyedJsxProps(state.key, nodeAttrs),
             util.verbatimText(node.tag, textContent)
           )
         }
@@ -246,7 +249,7 @@ function render(
         ) {
           return hJsx(
             node.tag,
-            keyedJsxProps(state.key, node.attrs),
+            keyedJsxProps(state.key, nodeAttrs),
             output(htmlChildren, state)
           )
         }
@@ -256,14 +259,15 @@ function render(
           const innerHtml = util.tagfilterEnabled(options)
             ? util.applyTagFilterToText(rawSource)
             : rawSource
-          var vProps = keyedJsxProps(state.key, node.attrs)
+          var vProps = keyedJsxProps(state.key, nodeAttrs)
           vProps.dangerouslySetInnerHTML = { __html: innerHtml }
           return hJsx(node.tag, vProps)
         }
         const parseOptions = parse.toParseOptions({
+          evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
-          slugify: options.slugify,
           sanitizer: sanitize,
+          slugify: options.slugify,
           tagfilter: true,
         })
         const cleanedText = util.normalizeJsxReparseText(
@@ -277,11 +281,11 @@ function render(
           if (htmlNode.children && htmlNode.children.length > 0) {
             return hJsx(
               node.tag,
-              keyedJsxProps(state.key, node.attrs),
+              keyedJsxProps(state.key, nodeAttrs),
               output(htmlNode.children, state)
             )
           }
-          return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+          return hJsx(node.tag, keyedJsxProps(state.key, nodeAttrs))
         }
 
         const astNodes = parse.parseMarkdown(
@@ -300,7 +304,7 @@ function render(
         if (isFullOuterBlock && hasChildren) {
           return hJsx(
             node.tag,
-            keyedJsxProps(state.key, node.attrs),
+            keyedJsxProps(state.key, nodeAttrs),
             output(htmlChildren, state)
           )
         }
@@ -322,7 +326,7 @@ function render(
               children: [
                 hJsx(
                   node.tag,
-                  keyedJsxProps(state.key, node.attrs),
+                  keyedJsxProps(state.key, nodeAttrs),
                   output(beforeProcessed, state)
                 ),
                 output(afterProcessed, state),
@@ -334,16 +338,16 @@ function render(
 
         return hJsx(
           node.tag,
-          keyedJsxProps(state.key, node.attrs),
+          keyedJsxProps(state.key, nodeAttrs),
           output(astNodes.flatMap(util.processVerbatimNode), state)
         )
       }
       if (util.isVoidElement(node.tag)) {
-        return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+        return hJsx(node.tag, keyedJsxProps(state.key, nodeAttrs))
       }
       return hJsx(
         node.tag,
-        keyedJsxProps(state.key, node.attrs),
+        keyedJsxProps(state.key, nodeAttrs),
         node.children ? output(node.children, state) : ''
       )
     }
@@ -369,14 +373,25 @@ function render(
         )
       }
 
-      return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+      return hJsx(
+        node.tag,
+        keyedJsxProps(
+          state.key,
+          util.screenOverriddenSvgAttrs(node.attrs, node.tag, options.overrides)
+        )
+      )
     }
 
     case RuleType.image: {
       const src =
         node.target === null
           ? null
-          : util.sanitizeAndEncodeUrlTarget(node.target, sanitize, 'img', 'src')
+          : util.sanitizeAndEncodeUrlTarget(
+              node.target,
+              sanitize,
+              util.svgSlotTag('img', options.overrides),
+              'src'
+            )
       return (
         <img
           key={state.key}
@@ -714,9 +729,7 @@ export function astToJSX(
     attrProps: Record<string, unknown> | null | undefined,
     ...children: React.ReactNode[]
   ): React.ReactNode {
-    var props =
-      attrProps &&
-      util.withoutHandlerSource(tag, attrProps, opts.overrides, getTag)
+    var props = attrProps && util.withoutHandlerSource(attrProps)
     if (props) {
       if (typeof props.children === 'string') {
         var attrText =
