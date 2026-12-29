@@ -5258,7 +5258,7 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
     [
       'cdata terminator inside escaped attribute quote (seed 34)',
       '<javascript:alert(1)//\u00a0><div>a\n\n<?</div>\n\n?>```\r\n<textarea\n```\n<![CDATA[x><a e="]]>">\n<!-- c --><script></textarea></script\u00a0>\n',
-      '[javascript:alert(1)//\u00a0]()<div>a\n\n<?</div>\n\n?>```\n\n\n<textarea\n```\n<![CDATA[x>&lt;a e="]]>">\n<!-- c -->&lt;script>&lt;/textarea>&lt;/script\u00a0>',
+      '[javascript:alert(1)//\u00a0]()<div>a\n\n<?</div>\n\n?>```\n\n\n&lt;textarea\n```\n<![CDATA[x>&lt;a e="]]>">\n<!-- c -->&lt;script>&lt;/textarea>&lt;/script\u00a0>',
     ],
     [
       'mid-line processing instruction after escaped lt (seed 45)',
@@ -5314,6 +5314,11 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       'unclosed script in link-ref-def footnote line neutralizes textarea (seed 69b)',
       '[^2]: </script\u00a0>[x](\u2029javascript:alert(1))<script></textarea></script\u00a0>\n<textarea title="</textarea/"><a title="><script></textarea></script\u2029>\n',
       '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n&lt;textarea title="</textarea/">&lt;a title=">&lt;script></textarea></script&#8233;>',
+    ],
+    [
+      'code-span script does not whitelist hidden script after escaped html block opener',
+      '`<script>`\n<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\v>\n',
+      '`<script>`\n\n&lt;base &lt;img\nsrc=x\nonerror=alert(1)>`<style>`&lt;script></textarea></script\v>\n',
     ],
   ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)

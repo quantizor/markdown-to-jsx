@@ -1,6 +1,8 @@
 import { $ } from './constants.ts'
 import {
   _tagGtUnclosedQuote,
+  collectFilteredTagMask,
+  FILTERED_TAG_OPEN_R,
   findRawTextClose,
   getSourceLiveRawMask,
   indexOfCi,
@@ -230,6 +232,7 @@ function writeMarkdown(
   }
 
   const state: CompilerState = {
+    emittedFilteredMask: 0,
     hiddenCloser: null,
     inLink: false,
     options: options || {},
@@ -263,7 +266,10 @@ function writeMarkdown(
   var content = bodyContent
   if (refNode !== undefined) {
     var hadHiddenCloser = state.hiddenCloser !== null
-    var astRaw = seenBody ? scanAstRawOpeners(nodes) : null
+    var astRaw =
+      seenBody && (hadHiddenCloser || state.sawUnclosedRaw)
+        ? scanAstRawOpeners(nodes)
+        : null
     var placeRefAfterBody =
       seenBody &&
       !seenFootnoteBeforeBody &&
@@ -309,9 +315,23 @@ function writeMarkdown(
     out = `${content}\n\n${references}`
   }
 
-  var allowedMask = getSourceLiveRawMask(ast)
-  if (allowedMask !== undefined && allowedMask !== 0x7f_ff) {
-    out = neutralizeEscalatedRawTags(out, allowedMask, true, 0)
+  if (state.emittedFilteredMask !== 0 || options?.renderRule) {
+    var allowedMask = getSourceLiveRawMask(ast)
+    if (
+      allowedMask !== undefined &&
+      allowedMask !== 0x7f_ff &&
+      (options?.renderRule ||
+        state.sawUnclosedRaw ||
+        (state.emittedFilteredMask & ~allowedMask) !== 0)
+    ) {
+      out = neutralizeEscalatedRawTags(
+        out,
+        allowedMask,
+        true,
+        0,
+        !options?.renderRule
+      )
+    }
   }
 
   return out
@@ -338,6 +358,7 @@ type WriterOptions = Omit<MarkdownCompilerOptions, 'overrides'> &
 type HiddenCloser = string
 
 interface CompilerState {
+  emittedFilteredMask: number
   hiddenCloser: HiddenCloser | null
   inLink: boolean
   neutralizeFootnotes?: Set<string> | null
@@ -350,6 +371,7 @@ interface CompilerState {
     node: MarkdownToJSX.ASTNode,
     stateWithKey?: MarkdownToJSX.State
   ) => string
+  sawUnclosedRaw?: boolean
   underscorePlans: WeakMap<MarkdownToJSX.ASTNode[], Uint8Array>
 }
 
@@ -439,7 +461,7 @@ const BACKSLASH_R = /\\/g
 const CODE_BLOCK_MARKUP_R = /[&<[\]`*_~\\|]/g
 const PLAIN_LANG_R = /^[a-zA-Z0-9+#.-]+$/
 const RAW_SCREEN_TRIGGER_R =
-  /[^\t-~] {0,3}>|\][(:]|!\[|<(?:[?!]|\/[a-z]|iframe|noembed|noframes|noscript|plaintext|pre|script|style|textarea|title|xmp|[a-z][a-z0-9+.-]{1,31}:)/i
+  /[^\t-~] {0,3}>|\][(:]|!\[|<(?:[?!]|iframe|noembed|noframes|noscript|plaintext|pre|script|style|textarea|title|xmp|[a-z][a-z0-9+.-]{1,31}:)/i
 const CODE_SPAN_MARKUP_R = /[&<[\]`*_~\\|:.@]/g
 const FOOTNOTE_DESTINATION_BREAK = '<!---->'
 const LABEL_MARKUP_R = /[<[(]/g
@@ -1082,6 +1104,17 @@ function rawTextOpenerAt(text: string, lt: number): string | null {
   if (next >= len || !isASCIILetter(text.charCodeAt(next))) {
     return null
   }
+  var c0 = text.charCodeAt(next) | 32
+  if (
+    c0 !== 105 &&
+    c0 !== 110 &&
+    c0 !== 112 &&
+    c0 !== 115 &&
+    c0 !== 116 &&
+    c0 !== 120
+  ) {
+    return null
+  }
   var nameEnd = next + 1
   while (nameEnd < len && isAlnumCode(text.charCodeAt(nameEnd))) {
     nameEnd++
@@ -1378,10 +1411,28 @@ function applyHiddenCloser(
 }
 
 function screenRawLinks(source: string, state?: CompilerState): string {
+  if (state && source.indexOf('<') !== -1 && FILTERED_TAG_OPEN_R.test(source)) {
+    state.emittedFilteredMask |= collectFilteredTagMask(source)
+  }
   if (state && state.hiddenCloser !== null) {
     return applyHiddenCloser(source, state.hiddenCloser, state)
   }
-  if (!RAW_SCREEN_TRIGGER_R.test(source)) {
+  var hasUnclosedClose = false
+  if (source.charCodeAt(source.length - 1) !== $.CHAR_GT) {
+    var lastLt = source.lastIndexOf('<')
+    if (lastLt !== -1 && source.indexOf('>', lastLt + 1) === -1) {
+      if (state) {
+        state.sawUnclosedRaw = true
+      }
+      if (
+        source.charCodeAt(lastLt + 1) === $.CHAR_SLASH &&
+        isASCIILetter(source.charCodeAt(lastLt + 2))
+      ) {
+        hasUnclosedClose = true
+      }
+    }
+  }
+  if (!(hasUnclosedClose || RAW_SCREEN_TRIGGER_R.test(source))) {
     if (state && state.rawOpen !== null) {
       state.rawOpen = advanceHtmlRawState(source, state.rawOpen)
     }
@@ -1396,8 +1447,13 @@ function screenRawLinks(source: string, state?: CompilerState): string {
     ),
     state
   )
-  if (state && state.hiddenCloser === null) {
-    state.rawOpen = advanceHtmlRawState(raw, state.rawOpen)
+  if (state) {
+    if (state.hiddenCloser === null) {
+      state.rawOpen = advanceHtmlRawState(raw, state.rawOpen)
+    }
+    if (state.hiddenCloser !== null || state.rawOpen !== null) {
+      state.sawUnclosedRaw = true
+    }
   }
   var length = raw.length
   var contentEnd = length

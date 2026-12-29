@@ -1439,10 +1439,8 @@ export function compiler(
     parseOptions
   )
 
-  return astToNative(astNodes, {
-    ...opts,
-    forceInline: inline,
-  })
+  opts.forceInline = inline
+  return astToNative(astNodes, opts)
 }
 
 /**
