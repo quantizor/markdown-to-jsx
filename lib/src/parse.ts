@@ -1264,6 +1264,33 @@ function findHiddenRawTextTag(
   }
 }
 
+function findHiddenForeignTag(
+  html: string,
+  from: number,
+  to: number
+): 'svg' | 'math' | undefined {
+  var lt = html.indexOf('<', from)
+  while (lt !== -1 && lt < to) {
+    if (isASCIILetter(html.charCodeAt(lt + 1))) {
+      var limit = lt + 6 < to ? lt + 6 : to
+      var nameEnd = scanUntil(html, lt + 2, limit, F.ASCII_WS | F.SLASH_GT)
+      var nameLen = nameEnd - (lt + 1)
+      if (nameLen === 3 || nameLen === 4) {
+        var lower = html.slice(lt + 1, nameEnd).toLowerCase()
+        if (lower === 'svg' || lower === 'math') {
+          var closeAt = findRawTextClose(html, lower, nameEnd)
+          if (closeAt === -1 || closeAt >= to) {
+            return lower
+          }
+          lt = html.indexOf('<', closeAt + lower.length + 2)
+          continue
+        }
+      }
+    }
+    lt = html.indexOf('<', lt + 1)
+  }
+}
+
 function escapeUnsafeTags(
   html: string,
   ownAttrs: Record<string, string> | null,
@@ -1451,24 +1478,37 @@ function escapeUnsafeTags(
                   next = closeGt + 1
                 }
               }
-            } else if (
-              (rawTag === 'svg' || rawTag === 'math') &&
-              next >= cdataForeignEnd
-            ) {
-              var foreignClose = findRawTextClose(html, rawTag, next)
-              if (foreignClose === -1) {
-                cdataForeignEnd = html.length
-                if (trackUnclosed) {
-                  _unclosedEscapedForeign = rawTag
+            } else if (next >= cdataForeignEnd) {
+              var targetForeignTag: 'svg' | 'math' | undefined =
+                rawTag === 'svg' || rawTag === 'math'
+                  ? rawTag
+                  : findHiddenForeignTag(html, lt + 1, next)
+              if (targetForeignTag !== undefined) {
+                var foreignClose = findRawTextClose(
+                  html,
+                  targetForeignTag,
+                  next
+                )
+                if (foreignClose === -1) {
+                  cdataForeignEnd = html.length
+                  if (trackUnclosed) {
+                    _unclosedEscapedForeign = targetForeignTag
+                  }
+                } else {
+                  cdataForeignEnd = foreignClose
                 }
-              } else {
-                cdataForeignEnd = foreignClose
               }
             }
           } else if (trackUnclosed) {
-            _unclosedEscapedRawTag = unclosedQuoteToken(
-              _browserTagUnclosedQuote
-            )
+            var unclosedRawTag = html
+              .slice(
+                lt + 1,
+                scanUntil(html, lt + 2, next, F.ASCII_WS | F.SLASH_GT)
+              )
+              .toLowerCase()
+            _unclosedEscapedRawTag = RAW_TEXT_TAGS.has(unclosedRawTag)
+              ? unclosedRawTag
+              : unclosedQuoteToken(_browserTagUnclosedQuote)
           }
           out +=
             html.slice(cursor, lt) + html.slice(lt, next).replace(LT_R, '&lt;')
@@ -2886,7 +2926,7 @@ function scanFenced(
       content = content.slice(0, -1)
     }
   }
-  if (state.inList) {
+  if (state.inList || state.inBlockQuote) {
     content = dropLazyMarkers(content)
   }
   return ret(closeEnd, {
@@ -4122,10 +4162,11 @@ function scanRawMarkup(
     _unclosedEscapedRawTag = undefined
     blockText = stripDangerousHtml(commentSrc, undefined, undefined, true)
     var commentUnclosed = _unclosedEscapedRawTag
+    var commentUnclosedQuote =
+      commentUnclosed === '"' || commentUnclosed === "'"
     if (
       commentUnclosed === undefined ||
-      commentUnclosed === '"' ||
-      commentUnclosed === "'"
+      (commentUnclosedQuote && !hasNonWs(s, commentCloseEnd, rawEnd))
     ) {
       commentUnclosed = undefined
       _unclosedEscapedRawTag = savedCommentUnclosed

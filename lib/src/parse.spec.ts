@@ -10597,7 +10597,64 @@ describe('HTML5 raw-text closer and quote-aware tag-end scanning', () => {
       '<SCRIPT><p><!-- a\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><iframe srcdoc="x"></iframe>',
       '<SCRIPT><p><!-- a\n\n<section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]><iframe ></iframe>',
     ],
+    [
+      'hidden svg inside escaped tag before CDATA (seed 28)',
+      '<![CDATA[<!--\t--></b <="><c t="> "<svg 0=1 onclick=1><![CDATA[><script>alert(1)</script>]]>',
+      '<![CDATA[<!--\t--></b <=">&lt;c t="> "&lt;svg 0=1 onclick=1>&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>',
+    ],
   ])('neutralizes %s', (_name, input, expected) => {
     expect(p.stripDangerousHtml(input, true, false, true)).toBe(expected)
+  })
+
+  it('keeps unclosed quote state from comment onto trailing script on same line (seed 38b)', () => {
+    expect(
+      p.parser('<!--</title><br title="--><script>alert(1)</script>">')
+    ).toEqual([
+      {
+        _endsWithGT: false,
+        raw: true,
+        text: '<!--</title>&lt;br title="-->&lt;script>alert(1)&lt;/script>">',
+        type: RuleType.htmlComment,
+      },
+    ])
+  })
+
+  it('drops lazy line marker from fenced code block inside blockquote (seed 47)', () => {
+    expect(p.parser('</noscript></div\r></script\t>```\u000b\n[l](')).toEqual([
+      {
+        children: [
+          {
+            _isClosingTag: true,
+            _rawClose: '</noscript>',
+            attrs: {},
+            tag: 'noscript',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            text: '</div',
+            type: RuleType.text,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: true,
+            _rawClose: '</script\t>',
+            attrs: {},
+            tag: 'script',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            attrs: undefined,
+            lang: '\u000b',
+            text: '[l](',
+            type: RuleType.codeBlock,
+          },
+        ],
+        type: RuleType.blockQuote,
+      },
+    ])
   })
 })
