@@ -1,4 +1,4 @@
-import{r as p,j as ge,_ as ye}from"./index-B73V_Ru7.js";function be(i){for(var e=[`var<private> P: array<vec4f, ${i}>;
+import{r as p,j as ge,_ as ye}from"./index-BK8bwv4u.js";function be(i){for(var e=[`var<private> P: array<vec4f, ${i}>;
 `,`fn loadParticles() {
 `],r=0;r<i;r++)e.push(`    P[${r}u] = particles[${r}u].position;
 `);return e.push(`}

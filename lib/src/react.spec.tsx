@@ -6873,3 +6873,13 @@ describe('frontmatter above a reference definition', () => {
     ).toBe('<pre>---\ntitle: Draft\n---</pre>')
   })
 })
+
+describe('alert blockquote double render', () => {
+  it('does not duplicate the alert header when rendering the same AST twice', () => {
+    const ast = parser('> [!NOTE]\n> Hello')
+    const expected =
+      '<blockquote class="markdown-alert-note"><header>NOTE</header><p>Hello</p></blockquote>'
+    expect(renderToStaticMarkup(astToJSX(ast))).toBe(expected)
+    expect(renderToStaticMarkup(astToJSX(ast))).toBe(expected)
+  })
+})

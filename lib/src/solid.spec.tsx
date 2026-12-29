@@ -1,11 +1,13 @@
 /** @jsxImportSource solid-js */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { createSignal, type JSX } from 'solid-js'
+import { createRoot, createSignal, type JSX } from 'solid-js'
 import { $ } from './constants.ts'
 import {
   astToJSX,
   compiler,
+  Markdown,
+  MarkdownProvider,
   parser,
   RuleType,
   type SolidOptions,
@@ -4415,5 +4417,53 @@ describe('frontmatter above a reference definition', () => {
         compiler('---\ntitle: Draft\n---', { preserveFrontmatter: true })
       )
     ).toBe('<pre>---\ntitle: Draft\n---</pre>')
+  })
+})
+
+describe('MarkdownProvider and reactive Markdown component', () => {
+  it('propagates context options and deep-merges overrides', () => {
+    createRoot(dispose => {
+      let value: unknown = MarkdownProvider({
+        get children() {
+          return Markdown({
+            children: '*a* **b**',
+            options: {
+              overrides: {
+                strong: { props: { class: 'local-strong' } },
+              },
+            },
+          })
+        },
+        options: {
+          forceWrapper: true,
+          overrides: {
+            em: { props: { class: 'ctx-em' } },
+          },
+        },
+      })
+      while (typeof value === 'function') {
+        value = value()
+      }
+      expect(serialize(value)).toBe(
+        '<span><em>a</em> <strong>b</strong></span>'
+      )
+      expect(treeProps(value)).toEqual([
+        ['class', 'ctx-em'],
+        ['class', 'local-strong'],
+      ])
+      dispose()
+    })
+  })
+
+  it('returns a reactive memo accessor for signal children', () => {
+    createRoot(dispose => {
+      const [md] = createSignal('**bold**')
+      const out = Markdown({ children: md })
+      expect(typeof out).toBe('function')
+      expect(serialize((out as unknown as () => JSX.Element)())).toBe(
+        '<strong>bold</strong>'
+      )
+      dispose()
+    })
   })
 })

@@ -601,12 +601,20 @@ function dangerOf(node: TreeNode, exemptTags: Set<string>): string | undefined {
     for (const attribute of node.attrs) {
       const name = attribute.name.toLowerCase()
       const tagName = node.tagName.toLowerCase()
-      const target = name.replace(SOLID_TARGET_PREFIX_R, '')
+      const target = name
+        .replace(SOLID_TARGET_PREFIX_R, '')
+        .replace(HYPHENS_R, '')
       const isExempt =
         exemptTags.has(tagName) &&
         attribute.value.charCodeAt(0) === CHAR_BRACE_OPEN &&
         !target.startsWith('on')
       const svgSlotTag = exemptTags.has(tagName) ? '' : tagName
+      if (
+        target === 'protocol' &&
+        isDangerousUrl(`${unwrapBrace(attribute.value).split(':')[0]}:`)
+      ) {
+        return `<${node.tagName} ${name}=${attribute.value}>`
+      }
       if (
         target === 'attributename' &&
         animatesDangerousAttr(unwrapBrace(attribute.value))
@@ -618,6 +626,9 @@ function dangerOf(node: TreeNode, exemptTags: Set<string>): string | undefined {
       }
       if (target === 'content' && isDangerousContent(attribute.value)) {
         return `<${node.tagName} ${name}=${attribute.value}>`
+      }
+      if (target === 'srcdoc') {
+        return `<${node.tagName} srcdoc>`
       }
       if (isExempt) {
         const unwrapped = unwrapBrace(attribute.value)
@@ -633,9 +644,6 @@ function dangerOf(node: TreeNode, exemptTags: Set<string>): string | undefined {
       }
       if (target.startsWith('on') && attribute.value !== '') {
         return `<${node.tagName} ${name}>`
-      }
-      if (target === 'srcdoc') {
-        return `<${node.tagName} srcdoc>`
       }
       if (
         URL_ATTRIBUTES.has(target) &&

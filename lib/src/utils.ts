@@ -743,21 +743,191 @@ export type FilteredTagEmit =
   | { kind: 'literal'; literal: string }
   | { kind: 'sandwich'; close: string; open: string }
 
+export function prefixRawAttrs(raw: string): string {
+  return raw.length > 0 && raw.charCodeAt(0) > $.CHAR_SPACE ? ` ${raw}` : raw
+}
+
+function isAsciiWsCode(code: number): boolean {
+  return (
+    code === $.CHAR_SPACE ||
+    code === $.CHAR_TAB ||
+    code === $.CHAR_NEWLINE ||
+    code === $.CHAR_CR ||
+    code === $.CHAR_FF
+  )
+}
+
+function matchesTagNameCi(text: string, start: number, tag: string): boolean {
+  var tagLen = tag.length
+  if (start + tagLen > text.length) {
+    return false
+  }
+  for (var i = 0; i < tagLen; i++) {
+    var a = text.charCodeAt(start + i)
+    var b = tag.charCodeAt(i)
+    if (a >= $.CHAR_A && a <= $.CHAR_Z) {
+      a += $.CHAR_CASE_OFFSET
+    }
+    if (b >= $.CHAR_A && b <= $.CHAR_Z) {
+      b += $.CHAR_CASE_OFFSET
+    }
+    if (a !== b) {
+      return false
+    }
+  }
+  return true
+}
+
+export function isEmptySelfTag(text: string, tag: string): boolean {
+  var len = text.length
+  var tagLen = tag.length
+  if (tagLen === 0 || len < tagLen + 2 || text.charCodeAt(0) !== $.CHAR_LT) {
+    return false
+  }
+  if (!matchesTagNameCi(text, 1, tag)) {
+    return false
+  }
+  var i = 1 + tagLen
+  var c = text.charCodeAt(i)
+  if (c !== $.CHAR_GT) {
+    if (!isAsciiWsCode(c)) {
+      return false
+    }
+    var gt = text.indexOf('>', i + 1)
+    if (gt === -1) {
+      return false
+    }
+    i = gt
+  }
+  i++
+  if (i === len) {
+    return true
+  }
+  while (i < len && isAsciiWsCode(text.charCodeAt(i))) {
+    i++
+  }
+  return (
+    i + tagLen + 3 === len &&
+    text.charCodeAt(i) === $.CHAR_LT &&
+    text.charCodeAt(i + 1) === $.CHAR_SLASH &&
+    matchesTagNameCi(text, i + 2, tag) &&
+    text.charCodeAt(len - 1) === $.CHAR_GT
+  )
+}
+
+export function prepareCompilerInput(
+  markdown: string,
+  options: {
+    forceBlock?: boolean
+    forceInline?: boolean
+    overrides?: unknown
+  },
+  componentName: string
+): { inline: boolean; normalized: string } {
+  validateCompilerArgs(markdown, options.overrides || {}, componentName)
+  var normalized = stripByteOrderMark(markdown)
+  var inline = options.forceInline
+    ? true
+    : options.forceBlock
+      ? false
+      : !SHOULD_RENDER_AS_BLOCK_R.test(normalized)
+  return { inline, normalized }
+}
+
+export function createAstRenderer<TOut>(
+  renderNode: (
+    node: MarkdownToJSX.ASTNode,
+    renderChildren: (
+      ast: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
+      state?: MarkdownToJSX.State
+    ) => TOut[],
+    state: MarkdownToJSX.State
+  ) => TOut | TOut[] | null | undefined,
+  userRender?: (
+    next: () => TOut | TOut[] | null | undefined,
+    node: MarkdownToJSX.ASTNode,
+    renderChildren: (
+      ast: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
+      state?: MarkdownToJSX.State
+    ) => TOut[],
+    state: MarkdownToJSX.State
+  ) => TOut | TOut[] | null | undefined,
+  trackKey = true
+): (
+  astInput: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
+  state?: MarkdownToJSX.State
+) => TOut[] {
+  var renderer = (
+    astInput: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
+    state: MarkdownToJSX.State = {}
+  ): TOut[] => {
+    var ast = Array.isArray(astInput) ? astInput : [astInput]
+    var depth = (state.renderDepth || 0) + 1
+    if (depth > $.MAX_RENDER_DEPTH) {
+      return ast.map(node => ('text' in node ? node.text : '')) as TOut[]
+    }
+    var activeState = trackKey ? state : { ...state, renderDepth: depth }
+    var oldKey = state.key
+    if (trackKey) {
+      activeState.renderDepth = depth
+    }
+    var result: TOut[] = []
+    var lastWasString = false
+    var renderChildren = userRender
+      ? (
+          children: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
+          childState?: MarkdownToJSX.State
+        ) => renderer(children, childState || activeState)
+      : renderer
+    for (var i = 0; i < ast.length; i++) {
+      if (trackKey) {
+        activeState.key = i
+      }
+      var currentNode = ast[i]
+      var nodeOut = userRender
+        ? userRender(
+            () => renderNode(currentNode, renderChildren, activeState),
+            currentNode,
+            renderChildren,
+            activeState
+          )
+        : renderNode(currentNode, renderChildren, activeState)
+      var isString = typeof nodeOut === 'string'
+      if (lastWasString && typeof nodeOut === 'string') {
+        var lastEntry = result.at(-1)
+        result[result.length - 1] = ((typeof lastEntry === 'string'
+          ? lastEntry
+          : '') + nodeOut) as TOut
+      } else if (nodeOut != null) {
+        if (Array.isArray(nodeOut)) {
+          for (var j = 0; j < nodeOut.length; j++) {
+            result.push(nodeOut[j])
+          }
+        } else {
+          result.push(nodeOut)
+        }
+      }
+      lastWasString = isString
+    }
+    if (trackKey) {
+      activeState.key = oldKey
+      activeState.renderDepth = depth - 1
+    }
+    return result
+  }
+  return renderer
+}
+
 function filteredOpenTag(
   tag: string,
   rawAttrs: string | undefined,
   attrs: Record<string, unknown> | null | undefined,
   end: string
 ): string {
-  var attrStr: string
-  if (rawAttrs === undefined) {
-    attrStr = formatFilteredTagAttrs(attrs)
-  } else {
-    attrStr =
-      rawAttrs.length > 0 && rawAttrs.charCodeAt(0) > $.CHAR_SPACE
-        ? ` ${rawAttrs}`
-        : rawAttrs
-  }
+  var attrStr =
+    rawAttrs === undefined
+      ? formatFilteredTagAttrs(attrs)
+      : prefixRawAttrs(rawAttrs)
   return `<${tag}${attrStr}${end}`
 }
 

@@ -104,14 +104,14 @@ function render(
       const props = {
         key: state.key,
       } as Record<string, unknown>
+      var children = node.children
 
       if (node.alert) {
         props.className = `markdown-alert-${slug(node.alert.toLowerCase(), util.slugify)}`
-
-        node.children.unshift(util.alertHeaderNode(node.alert))
+        children = [util.alertHeaderNode(node.alert), ...children]
       }
 
-      return h('blockquote', props, output(node.children, state))
+      return h('blockquote', props, output(children, state))
     }
 
     case RuleType.breakLine:
@@ -263,6 +263,13 @@ function render(
           vProps.dangerouslySetInnerHTML = { __html: innerHtml }
           return hJsx(node.tag, vProps)
         }
+        if (isRawOuter && hasChildren) {
+          return hJsx(
+            node.tag,
+            keyedJsxProps(state.key, nodeAttrs),
+            output(htmlChildren, state)
+          )
+        }
         const parseOptions = parse.toParseOptions({
           evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
@@ -273,11 +280,7 @@ function render(
         const cleanedText = util.normalizeJsxReparseText(
           htmlNode._reparseSource || rawSource
         )
-        const selfTagRegex = new RegExp(
-          `^<${htmlNode.tag}(\\s[^>]*)?>(\\s*</${htmlNode.tag}>)?$`,
-          'i'
-        )
-        if (selfTagRegex.test(cleanedText)) {
+        if (util.isEmptySelfTag(cleanedText, htmlNode.tag)) {
           if (htmlNode.children && htmlNode.children.length > 0) {
             return hJsx(
               node.tag,
@@ -299,16 +302,7 @@ function render(
         }
 
         const tagLowerCheck = (htmlNode.tag as string).toLowerCase()
-        const isFullOuterBlock = isRawOuter
-
-        if (isFullOuterBlock && hasChildren) {
-          return hJsx(
-            node.tag,
-            keyedJsxProps(state.key, nodeAttrs),
-            output(htmlChildren, state)
-          )
-        }
-        if (isFullOuterBlock) {
+        if (isRawOuter) {
           return output(astNodes.flatMap(util.processVerbatimNode), state)
         }
 
@@ -509,90 +503,6 @@ function render(
   }
 }
 
-const createRenderer = (
-  userRender: MarkdownToJSX.Options['renderRule'],
-  h: ElementFactory,
-  sanitize: (value: string, tag: string, attribute: string) => string | null,
-  slug: (input: string, defaultFn: (input: string) => string) => string,
-  refs: { [key: string]: { target: string; title: string | undefined } },
-  options: MarkdownToJSX.Options,
-  hJsx: ElementFactory
-) => {
-  var handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
-    ast.map(node => ('text' in node ? node.text : ''))
-  var renderer = (
-    astInput: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
-    state: MarkdownToJSX.State = {}
-  ): React.ReactNode[] => {
-    var ast = Array.isArray(astInput) ? astInput : [astInput]
-    var depth = (state.renderDepth || 0) + 1
-    if (depth > $.MAX_RENDER_DEPTH) {
-      return handleStackOverflow(ast)
-    }
-    state.renderDepth = depth
-
-    var oldKey = state.key
-    var result: React.ReactNode[] = []
-    var lastWasString = false
-    var renderChildren = userRender
-      ? (
-          children: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
-          childState?: MarkdownToJSX.State
-        ) => renderer(children, childState || state)
-      : renderer
-    for (var i = 0; i < ast.length; i++) {
-      state.key = i
-      var nodeOut: React.ReactNode
-      if (userRender) {
-        var defaultRender = render.bind(
-          null,
-          ast[i],
-          renderer,
-          state,
-          h,
-          sanitize,
-          slug,
-          refs,
-          options,
-          hJsx
-        )
-        nodeOut = userRender(defaultRender, ast[i], renderChildren, state)
-      } else {
-        nodeOut = render(
-          ast[i],
-          renderer,
-          state,
-          h,
-          sanitize,
-          slug,
-          refs,
-          options,
-          hJsx
-        )
-      }
-      var isString = typeof nodeOut === 'string'
-      if (lastWasString && typeof nodeOut === 'string') {
-        var lastEntry = result.at(-1)
-        result[result.length - 1] =
-          (typeof lastEntry === 'string' ? lastEntry : '') + nodeOut
-      } else if (nodeOut != null) {
-        if (Array.isArray(nodeOut)) {
-          for (var j = 0; j < nodeOut.length; j++) {
-            result.push(nodeOut[j])
-          }
-        } else {
-          result.push(nodeOut)
-        }
-      }
-      lastWasString = isString
-    }
-    state.key = oldKey
-    state.renderDepth = depth - 1
-    return result
-  }
-  return renderer
-}
-
 const getTag = (
   tag: string,
   overrides: MarkdownToJSX.Overrides | undefined
@@ -759,14 +669,10 @@ export function astToJSX(
           [key: string]: { target: string; title: string | undefined }
         })
 
-  const emitter = createRenderer(
-    opts.renderRule,
-    h,
-    sanitize,
-    slug,
-    refs,
-    opts,
-    hJsx
+  const emitter = util.createAstRenderer<React.ReactNode>(
+    (node, output, state) =>
+      render(node, output, state, h, sanitize, slug, refs, opts, hJsx),
+    opts.renderRule
   )
 
   const arr = emitter(ast, {
@@ -839,37 +745,28 @@ export function compiler(
   const opts = { ...(options || {}) }
   opts.overrides = opts.overrides || {}
 
-  const _slug = opts.slugify || util.slugify
-  const _sanitize = opts.sanitizer || util.sanitizer
-
-  function compile(input: string): React.ReactNode {
-    const inline =
-      opts.forceInline ||
-      !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(input))
-    const parseOptions = parse.toParseOptions(opts)
-
-    const processedInput = inline ? input : util.prepareBlockInput(input)
-
-    const astNodes = parse.parseMarkdown(
-      processedInput,
-      { inline, refs },
-      parseOptions
-    )
-
-    return astToJSX(astNodes, {
-      ...opts,
-      forceInline: inline,
-    })
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    util.validateCompilerArgs(markdown, opts.overrides, 'ReactComponent')
-  }
-
+  const { inline, normalized } = util.prepareCompilerInput(
+    markdown,
+    opts,
+    'ReactComponent'
+  )
+  const parseOptions = parse.toParseOptions(opts)
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
+  const processedInput = inline
+    ? normalized
+    : util.prepareBlockInput(normalized)
 
-  return compile(util.stripByteOrderMark(markdown))
+  const astNodes = parse.parseMarkdown(
+    processedInput,
+    { inline, refs },
+    parseOptions
+  )
+
+  return astToJSX(astNodes, {
+    ...opts,
+    forceInline: inline,
+  })
 }
 
 /**

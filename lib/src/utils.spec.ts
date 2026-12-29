@@ -309,6 +309,13 @@ describe('decodeEntityReferences', () => {
     expect(u.decodeEntityReferences('&amp')).toBe('&amp')
     expect(u.decodeEntityReferences('&amp;')).toBe('&')
   })
+
+  it('should not resolve Object.prototype keys as named entities', () => {
+    expect(
+      u.decodeEntityReferences('&constructor;&toString;&hasOwnProperty;')
+    ).toBe('&constructor;&toString;&hasOwnProperty;')
+    expect(u.decodeEntityReferences('&valueOf;')).toBe('&valueOf;')
+  })
 })
 
 describe('sanitizer', () => {
@@ -1485,5 +1492,34 @@ describe('attributes a DOM setter rejects', () => {
     expect(Object.entries(u.htmlAttrsToJSXProps({ constructor: 'a' }))).toEqual(
       [['constructor', 'a']]
     )
+  })
+})
+
+describe('prefixRawAttrs', () => {
+  it.each([
+    ['', ''],
+    [' class="a"', ' class="a"'],
+    ['\tclass="a"', '\tclass="a"'],
+    ['class="a"', ' class="a"'],
+  ])('prefixes %j as %j', (raw, expected) => {
+    expect(u.prefixRawAttrs(raw)).toBe(expected)
+  })
+})
+
+describe('isEmptySelfTag', () => {
+  it.each([
+    ['<div>', 'div', true],
+    ['<div></div>', 'div', true],
+    ['<DIV class="a">\n  </div>', 'div', true],
+    ['<div class="a">', 'div', true],
+    ['<div1></div1>', 'div', false],
+    ['<div/>', 'div', false],
+    ['<div>x</div>', 'div', false],
+    ['<div><span></span></div>', 'div', false],
+    ['<div>   ', 'div', false],
+    ['<div', 'div', false],
+    ['<div></span>', 'div', false],
+  ])('checks %j for tag %j as %j', (text, tag, expected) => {
+    expect(u.isEmptySelfTag(text, tag)).toBe(expected)
   })
 })

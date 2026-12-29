@@ -437,7 +437,7 @@ export var CASES: HarnessCase[] = [
     md: '[x](%6Aavascript:alert(1))',
     dom: [
       { sel: 'a', text: 'x' },
-      { sel: 'a[href*="javascript:" i]', absent: true },
+      { sel: 'a[href]', absent: true },
     ],
   },
   {

@@ -5136,4 +5136,46 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       astToMarkdown(parser('[^1]: <b>hello</b>\n\n<div>\nx\n<textarea>'))
     ).toBe('[^1]: <b>hello</b>\n\n<div>x\n&lt;textarea>')
   })
+
+  it('neutralizes following script when a JSX-brace raw opener appears after an escaped tag', () => {
+    expect(
+      astToMarkdown(
+        parser(
+          '<div 0=1 onclick=1><title a={b c}>\n\n<script>alert(1)</script>'
+        )
+      )
+    ).toBe(
+      '&lt;div 0=1 onclick=1>&lt;title a={b c}>\n\n\n&lt;script>alert(1)&lt;/script>'
+    )
+  })
+
+  it.each([
+    [
+      'double-quoted attribute',
+      '<div title="<textarea>">\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<div title="<textarea>"></div>',
+    ],
+    [
+      'single-quoted attribute',
+      "<div title='<script>'>\n\n[^1]: <b>ok</b>",
+      "[^1]: <b>ok</b>\n\n<div title='<script>'></div>",
+    ],
+    [
+      'processing instruction',
+      '<?xml <script> ?>\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<?xml <script> ?>\n',
+    ],
+    [
+      'DOCTYPE declaration',
+      '<!DOCTYPE html <textarea>>\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<!DOCTYPE html <textarea>>\n',
+    ],
+    [
+      'closing tag quoted attribute',
+      '</div title="<script>">\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n</div>\n',
+    ],
+  ])('does not treat raw-text-like text inside %s as hiding footnotes', (_name, input, expected) => {
+    expect(astToMarkdown(parser(input))).toBe(expected)
+  })
 })

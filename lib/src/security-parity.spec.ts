@@ -841,4 +841,32 @@ describe('non-function handler and brace-prop screening parity', () => {
     assertNoScriptElement(vueCompiler(md))
     assertNoScriptElement(nativeCompiler(md))
   })
+
+  it('keeps Object.prototype property entity names as literal text across all 6 compilers', () => {
+    const md = '&constructor;&toString;&hasOwnProperty;'
+    expect(htmlCompiler(md)).toBe(
+      '<p>&amp;constructor;&amp;toString;&amp;hasOwnProperty;</p>'
+    )
+    expect(markdownCompiler(md)).toBe(
+      '&amp;constructor;&amp;toString;&amp;hasOwnProperty;'
+    )
+    expect(reactCompiler(md)).toBe(md)
+    expect(solidCompiler(md)).toBe(md)
+    expect(vueCompiler(md) as unknown).toBe(md)
+    expect(
+      (nativeCompiler(md) as { props: { children: string } }).props.children
+    ).toBe(md)
+  })
+
+  it('drops unsafe style containing fake comment inside quotes across all 6 compilers', () => {
+    const md = `<div style="a: '/*'; background: url(javascript:alert(1))">x</div>`
+    expect(htmlCompiler(md)).toBe('<div >x</div>')
+    expect(markdownCompiler(md)).toBe('<div >x</div>')
+    expect(treeProps(reactCompiler(md))).toEqual([])
+    expect(treeProps(solidCompiler(md))).toEqual([])
+    expect(treeProps(vueCompiler(md))).toEqual([['key', 0]])
+    expect(treeProps(nativeCompiler(md))).toEqual([
+      ['style', [{ fontSize: 16, lineHeight: 24 }, undefined]],
+    ])
+  })
 })

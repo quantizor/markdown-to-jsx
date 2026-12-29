@@ -10525,4 +10525,44 @@ describe('HTML5 raw-text closer and quote-aware tag-end scanning', () => {
       },
     ])
   })
+
+  it.each([
+    'style',
+    'attr:style',
+  ])('blocks %s values with a comment opener inside a quoted CSS string', attrName => {
+    const out = p.parser(
+      `<div ${attrName}="a: '/*'; background: url(javascript:alert(1))">x</div>`
+    )
+    expect(out).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawBody: 'x',
+        _reparseSource: undefined,
+        _verbatim: false,
+        attrs: {},
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'div',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('does not treat non-ATX hash lines as heading breaks during streaming ref collection', () => {
+    const refs: Record<string, { target: string; title: string | undefined }> =
+      Object.create(null)
+    p.collectReferenceDefinitions(
+      '#######x\n[a]: https://example.com',
+      refs,
+      p.toParseOptions({ optimizeForStreaming: true })
+    )
+    expect(Object.keys(refs)).toEqual([])
+    p.collectReferenceDefinitions(
+      '#hashtag\n[b]: https://example.com',
+      refs,
+      p.toParseOptions({ optimizeForStreaming: true })
+    )
+    expect(Object.keys(refs)).toEqual([])
+  })
 })

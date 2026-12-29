@@ -500,13 +500,26 @@ describe('html compiler', () => {
       const result = compiler('Content', {
         wrapper: 'div',
         wrapperProps: {
-          onclick: "javascript:alert('xss')",
+          hidden: false,
           href: 'javascript:alert("xss")',
+          inert: true,
+          onclick: 'alert(1)',
         },
         forceWrapper: true,
       })
-      expect(result).not.toContain('onclick')
-      expect(result).not.toContain('javascript:')
+      expect(result).toBe('<div inert>Content</div>')
+    })
+
+    it('does not mutate caller-supplied refs in astToHTML', () => {
+      const refs: Record<
+        string,
+        { target: string; title: string | undefined }
+      > = Object.create(null)
+      refs.existing = { target: 'https://example.com', title: undefined }
+      const nodes = parser('[added]: https://added.example\n\n[added]')
+      const result = astToHTML(nodes, { refs })
+      expect(result).toBe('<p><a href="https://added.example">added</a></p>')
+      expect(Object.keys(refs)).toEqual(['existing'])
     })
 
     it('works with empty wrapperProps', () => {

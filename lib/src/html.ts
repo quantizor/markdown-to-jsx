@@ -142,10 +142,7 @@ function _selfClosingWithChildren(
     if (ctx.tagfilter) {
       raw = util.applyTagFilterToText(raw)
     }
-    attrsStr =
-      (raw.length > 0 && raw.charCodeAt(0) > $.CHAR_SPACE ? ' ' : '') +
-      raw +
-      formatAttributes(overrideProps)
+    attrsStr = util.prefixRawAttrs(raw) + formatAttributes(overrideProps)
   } else {
     attrsStr = formatAttributes(
       _mergeAttrs(
@@ -481,12 +478,8 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         var rawAttrsValue = ctx.tagfilter
           ? util.applyTagFilterToText(htmlNode._rawAttrs)
           : htmlNode._rawAttrs
-        var needsLeadingSpace =
-          rawAttrsValue.length > 0 && rawAttrsValue.charCodeAt(0) > $.CHAR_SPACE
         attrsStr =
-          (needsLeadingSpace ? ' ' : '') +
-          rawAttrsValue +
-          formatAttributes(overrideProps)
+          util.prefixRawAttrs(rawAttrsValue) + formatAttributes(overrideProps)
       }
       if (
         ctx.tagfilter &&
@@ -796,30 +789,10 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         }
         rows += '</tr>'
       }
-      if (ctx.hasOverrides) {
-        var tblTag = util.getTag('table', ctx.overrides)
-        var tblAttrStr = formatAttributes(
-          util.getOverrideProps('table', ctx.overrides)
-        )
-        return (
-          '<' +
-          tblTag +
-          tblAttrStr +
-          '><thead><tr>' +
-          header +
-          '</tr></thead>' +
-          (rows ? `<tbody>${rows}</tbody>` : '') +
-          '</' +
-          tblTag +
-          '>'
-        )
-      }
-      return (
-        '<table><thead><tr>' +
-        header +
-        '</tr></thead>' +
-        (rows ? `<tbody>${rows}</tbody>` : '') +
-        '</table>'
+      return _renderTag(
+        'table',
+        `<thead><tr>${header}</tr></thead>${rows ? `<tbody>${rows}</tbody>` : ''}`,
+        ctx
       )
     }
 
@@ -892,12 +865,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         }
       }
 
-      if (!ctx.hasOverrides) {
-        return `<p>${children}</p>`
-      }
-      var attrsStr = formatAttributes(util.getOverrideProps('p', ctx.overrides))
-      var tag = util.getTag('p', ctx.overrides)
-      return `<${tag}${attrsStr}>${children}</${tag}>`
+      return _renderTag('p', children, ctx)
     }
 
     default:
@@ -918,7 +886,10 @@ export function astToHTML(
 ): string {
   var sanitize = options.sanitizer || util.sanitizer
   var slug = options.slugify || util.slugify
-  var refs = options.refs || Object.create(null)
+  var refs: { [key: string]: { target: string; title: string | undefined } } =
+    options.refs
+      ? Object.assign(Object.create(null), options.refs)
+      : Object.create(null)
   var overrides = options.overrides || {}
 
   var refsFromAst: {
@@ -978,16 +949,18 @@ export function astToHTML(
   }
 
   var footnoteFooter = ''
+  var parseOpts: parse.ParseOptions | undefined
   for (var key in refs) {
     if (key.charCodeAt(0) === $.CHAR_CARET) {
       if (!footnoteFooter) {
         footnoteFooter = '<footer>'
+        parseOpts = parse.toParseOptions(options)
       }
       var id = key.slice(1)
       var parsed = parse.parseMarkdown(
         refs[key].target,
         { inline: true, refs },
-        parse.toParseOptions(options)
+        parseOpts as parse.ParseOptions
       )
       var filtered: MarkdownToJSX.ASTNode[] = []
       for (var pi = 0; pi < parsed.length; pi++) {
@@ -1062,14 +1035,17 @@ export function astToHTML(
 
   var wrapperAttrs = ''
   if (options.wrapperProps) {
-    var sanitizedProps: Record<string, string> = {}
-    for (var wpKey in options.wrapperProps) {
-      var wpValue = options.wrapperProps[wpKey]
-      if (wpValue != null) {
-        var sanitized = sanitize(String(wpValue), wrapperTag, wpKey)
+    var safeWrapperProps = util.withoutHandlerSource(options.wrapperProps)
+    var sanitizedProps: Record<string, unknown> = {}
+    for (var wpKey in safeWrapperProps) {
+      var wpValue = safeWrapperProps[wpKey]
+      if (typeof wpValue === 'string') {
+        var sanitized = sanitize(wpValue, wrapperTag, wpKey)
         if (sanitized != null) {
           sanitizedProps[wpKey] = sanitized
         }
+      } else if (wpValue != null) {
+        sanitizedProps[wpKey] = wpValue
       }
     }
     wrapperAttrs = formatAttributes(sanitizedProps)

@@ -5,13 +5,13 @@ import {
   type Accessor,
   type Component,
   type Context,
+  createComponent,
   createContext,
   createMemo,
   type JSX,
   useContext,
 } from 'solid-js'
 import solidH from 'solid-js/h'
-import { $ } from './constants.ts'
 import * as parse from './parse.ts'
 import { parser } from './parse.ts'
 import {
@@ -195,11 +195,7 @@ function render(
           htmlNode._reparseSource || rawSource
         )
 
-        const selfTagRegex = new RegExp(
-          `^<${htmlNode.tag}(\\s[^>]*)?>(\\s*</${htmlNode.tag}>)?$`,
-          'i'
-        )
-        if (selfTagRegex.test(cleanedText)) {
+        if (util.isEmptySelfTag(cleanedText, htmlNode.tag)) {
           return h(node.tag, { ...attrs })
         }
 
@@ -406,84 +402,6 @@ function render(
   }
 }
 
-const createRenderer = (
-  userRender: SolidOptions['renderRule'],
-  h: (
-    tag: HTag,
-    props: HProps & {
-      class?: string
-      id?: string
-    },
-    ...children: HChildren[]
-  ) => JSX.Element,
-  sanitize: (value: string, tag: string, attribute: string) => string | null,
-  slug: (input: string, defaultFn: (input: string) => string) => string,
-  refs: { [key: string]: { target: string; title: string | undefined } },
-  options: SolidOptions
-) => {
-  const renderRule = (
-    node: MarkdownToJSX.ASTNode,
-    renderChildren: (
-      children: MarkdownToJSX.ASTNode[],
-      state?: Omit<MarkdownToJSX.State, 'key'>
-    ) => JSX.Element | JSX.Element[],
-    state: Omit<MarkdownToJSX.State, 'key'>
-  ) => {
-    const defaultRender = () =>
-      render(
-        node,
-        (ast, childState) => renderChildren(toArray(ast), childState),
-        state,
-        h,
-        sanitize,
-        slug,
-        refs,
-        options
-      )
-    return userRender
-      ? userRender(
-          defaultRender,
-          node,
-          children => renderChildren(children, state),
-          state
-        )
-      : defaultRender()
-  }
-  const handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
-    ast.map(node => ('text' in node ? node.text : ''))
-  const renderer = (
-    ast: MarkdownToJSX.ASTNode[],
-    state: Omit<MarkdownToJSX.State, 'key'> = {}
-  ) => {
-    const depth = (state.renderDepth || 0) + 1
-    if (depth > $.MAX_RENDER_DEPTH) {
-      return handleStackOverflow(ast)
-    }
-
-    const childState = { ...state, renderDepth: depth }
-    const result: (JSX.Element | string)[] = []
-    let lastWasString = false
-    for (let i = 0; i < ast.length; i++) {
-      const nodeOut = renderRule(ast[i], renderer, childState)
-      const isString = typeof nodeOut === 'string'
-      if (isString && lastWasString) {
-        result[result.length - 1] += nodeOut
-      } else if (nodeOut != null) {
-        if (Array.isArray(nodeOut)) {
-          for (let j = 0; j < nodeOut.length; j++) {
-            result.push(nodeOut[j])
-          }
-        } else {
-          result.push(nodeOut)
-        }
-      }
-      lastWasString = isString
-    }
-    return result
-  }
-  return renderer
-}
-
 const getTag = (
   tag: string,
   overrides: SolidOverrides | undefined
@@ -653,26 +571,34 @@ export function astToJSX(
           [key: string]: { target: string; title: string | undefined }
         })
 
-  const emitter = createRenderer(
-    opts.renderRule,
-    h as (
-      tag: HTag,
-      props: HProps & {
-        class?: string
-        id?: string
-      },
-      ...children: HChildren[]
-    ) => JSX.Element,
-    sanitize,
-    slug,
-    refs,
-    opts
+  const userRender = opts.renderRule
+  const hRender = h as (
+    tag: HTag,
+    props: HProps & {
+      class?: string
+      id?: string
+    },
+    ...children: HChildren[]
+  ) => JSX.Element
+  const emitter = util.createAstRenderer<JSX.Element | string>(
+    (node, output, state) =>
+      render(node, output, state, hRender, sanitize, slug, refs, opts),
+    userRender
+      ? (next, node, renderChildren, state) =>
+          userRender(
+            () => next() ?? null,
+            node,
+            children => renderChildren(children, state),
+            state
+          )
+      : undefined,
+    false
   )
 
   const arr = emitter(ast, {
     inline: opts.forceInline,
     refs,
-  }) as (JSX.Element | string)[]
+  })
 
   const footnoteEntries = util.extractFootnoteEntries(refs)
 
@@ -743,37 +669,28 @@ export function compiler(
   const opts = { ...(options || {}) }
   opts.overrides = opts.overrides || {}
 
-  const _slug = opts.slugify || util.slugify
-  const _sanitize = opts.sanitizer || util.sanitizer
-
-  function compile(input: string): JSX.Element | JSX.Element[] | null {
-    const inline =
-      opts.forceInline ||
-      !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(input))
-    const parseOptions = parse.toParseOptions(opts)
-
-    const processedInput = inline ? input : util.prepareBlockInput(input)
-
-    const astNodes = parse.parseMarkdown(
-      processedInput,
-      { inline, refs },
-      parseOptions
-    )
-
-    return astToJSX(astNodes, {
-      ...opts,
-      forceInline: inline,
-    } as SolidOptions)
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    util.validateCompilerArgs(markdown, opts.overrides, 'SolidComponent')
-  }
-
+  const { inline, normalized } = util.prepareCompilerInput(
+    markdown,
+    opts,
+    'SolidComponent'
+  )
+  const parseOptions = parse.toParseOptions(opts)
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
+  const processedInput = inline
+    ? normalized
+    : util.prepareBlockInput(normalized)
 
-  return compile(util.stripByteOrderMark(markdown))
+  const astNodes = parse.parseMarkdown(
+    processedInput,
+    { inline, refs },
+    parseOptions
+  )
+
+  return astToJSX(astNodes, {
+    ...opts,
+    forceInline: inline,
+  } as SolidOptions)
 }
 
 /**
@@ -817,7 +734,7 @@ function createSolidElement(
     : (elementFactory as JSX.Element)
 }
 
-function h(
+function _h(
   tag: string | Component<Record<string, unknown>>,
   props: Record<string, unknown>,
   ...children: HChildren[]
@@ -834,14 +751,15 @@ function h(
 export const MarkdownProvider: Component<{
   options?: SolidOptions
   children: JSX.Element
-}> = props => {
-  const providerProps = { value: props.options } as Record<string, unknown>
-  return h(
-    MarkdownContext.Provider as Component<Record<string, unknown>>,
-    providerProps,
-    props.children
-  )
-}
+}> = props =>
+  createComponent(MarkdownContext.Provider, {
+    get children() {
+      return props.children
+    },
+    get value() {
+      return props.options
+    },
+  })
 
 /**
  * A SolidJS component for easy markdown rendering. Feed the markdown content as a direct child
@@ -860,6 +778,10 @@ export const Markdown: Component<
   const mergedOptions = createMemo(() => ({
     ...contextOptions,
     ...props.options,
+    overrides: {
+      ...contextOptions?.overrides,
+      ...props.options?.overrides,
+    },
   }))
 
   const content = createMemo(() => {
@@ -868,15 +790,8 @@ export const Markdown: Component<
     return children === null || children === undefined ? '' : children
   })
 
-  const ast = createMemo(() =>
-    parser(
-      content(),
-      mergedOptions() as Partial<MarkdownToJSX.Options> &
-        Pick<MarkdownToJSX.Options, 'slugify' | 'sanitizer'>
-    )
-  )
   const jsx = createMemo(() =>
-    astToJSX(ast(), {
+    compiler(content(), {
       ...mergedOptions(),
       wrapperProps: {
         ...mergedOptions()?.wrapperProps,
@@ -889,7 +804,7 @@ export const Markdown: Component<
     })
   )
 
-  return jsx() as JSX.Element
+  return jsx as unknown as JSX.Element
 }
 
 export default Markdown

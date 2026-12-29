@@ -4,13 +4,13 @@
 import {
   type Component,
   computed,
+  defineComponent,
   h,
   type InjectionKey,
   inject,
   provide,
   type VNode,
 } from 'vue'
-import { $ } from './constants.ts'
 import * as parse from './parse.ts'
 import {
   type MarkdownToJSX,
@@ -196,12 +196,8 @@ const renderers: NodeRenderers = {
         node._reparseSource || rawSource
       )
 
-      const selfTagRegex = new RegExp(
-        `^<${node.tag}(\\s[^>]*)?>(\\s*</${node.tag}>)?$`,
-        'i'
-      )
       const props = { key: state.key, ...attrs }
-      if (selfTagRegex.test(cleanedText)) {
+      if (util.isEmptySelfTag(cleanedText, node.tag)) {
         return h(node.tag, props)
       }
 
@@ -442,91 +438,6 @@ function render(
     : null
 }
 
-const createRenderer = (
-  userRender: VueOptions['renderRule'],
-  h: (
-    tag: string | Component,
-    props?: Record<string, unknown> & {
-      class?: string
-      id?: string
-      key?: string | number
-    },
-    ...children: VueChild[]
-  ) => VNode,
-  sanitize: VueSanitizer,
-  slug: (input: string, defaultFn: (input: string) => string) => string,
-  refs: { [key: string]: { target: string; title: string | undefined } },
-  options: VueOptions
-) => {
-  const renderRule = (
-    node: MarkdownToJSX.ASTNode,
-    renderChildren: (
-      children: MarkdownToJSX.ASTNode[],
-      state?: MarkdownToJSX.State
-    ) => (VNode | string)[] | VNode,
-    state: MarkdownToJSX.State
-  ) => {
-    const defaultRender = () =>
-      render(
-        node,
-        (ast, childState) =>
-          renderChildren(Array.isArray(ast) ? ast : [ast], childState),
-        state,
-        h,
-        sanitize,
-        slug,
-        refs,
-        options
-      )
-    return userRender
-      ? userRender(defaultRender, node, renderChildren, state)
-      : defaultRender()
-  }
-  const handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
-    ast.map(node => ('text' in node ? node.text : '')) as VueChild[]
-  const renderer = (
-    ast: MarkdownToJSX.ASTNode[],
-    state: MarkdownToJSX.State = {}
-  ) => {
-    const depth = (state.renderDepth || 0) + 1
-    if (depth > $.MAX_RENDER_DEPTH) {
-      return handleStackOverflow(ast)
-    }
-    state.renderDepth = depth
-
-    const oldKey = state.key
-    const result: VueChild[] = []
-    let lastWasString = false
-    const renderChildren = userRender
-      ? (children: MarkdownToJSX.ASTNode[], childState?: MarkdownToJSX.State) =>
-          renderer(children, childState || state)
-      : renderer
-    for (let i = 0; i < ast.length; i++) {
-      state.key = i
-      const nodeOut = renderRule(ast[i], renderChildren, state)
-      const isString = typeof nodeOut === 'string'
-      if (lastWasString && typeof nodeOut === 'string') {
-        const last = result.at(-1)
-        result[result.length - 1] =
-          (typeof last === 'string' ? last : '') + nodeOut
-      } else if (nodeOut != null) {
-        if (Array.isArray(nodeOut)) {
-          for (let j = 0; j < nodeOut.length; j++) {
-            result.push(nodeOut[j])
-          }
-        } else {
-          result.push(nodeOut)
-        }
-      }
-      lastWasString = isString
-    }
-    state.key = oldKey
-    state.renderDepth = depth - 1
-    return result
-  }
-  return renderer
-}
-
 const isVueComponent = (value: unknown): value is Component =>
   typeof value === 'function' ||
   (typeof value === 'object' &&
@@ -731,18 +642,21 @@ export function astToJSX(
           [key: string]: { target: string; title: string | undefined }
         })
 
-  const emitter = createRenderer(
-    opts.renderRule,
-    hHelper,
-    sanitize,
-    slug,
-    refs,
-    opts
+  const userRender = opts.renderRule
+  const emitter = util.createAstRenderer<VueChild>(
+    (node, output, state) =>
+      render(node, output, state, hHelper, sanitize, slug, refs, opts),
+    userRender
+      ? (next, node, renderChildren, state) =>
+          userRender(
+            () => next() ?? null,
+            node,
+            children => renderChildren(children, state),
+            state
+          )
+      : undefined
   )
-  const arr = emitter(ast, { inline: opts.forceInline, refs }) as (
-    | VNode
-    | string
-  )[]
+  const arr = emitter(ast, { inline: opts.forceInline, refs })
 
   const footnoteEntries = util.extractFootnoteEntries(refs)
 
@@ -800,23 +714,19 @@ export function compiler(
   const opts = { ...(options || {}) }
   opts.overrides = opts.overrides || {}
 
-  if (process.env.NODE_ENV !== 'production') {
-    util.validateCompilerArgs(markdown, opts.overrides, 'VueComponent')
-  }
-
-  const _slug = opts.slugify || util.slugify
-  const _sanitize = opts.sanitizer || util.sanitizer
-
-  const source = util.stripByteOrderMark(markdown)
-  const inline =
-    opts.forceInline ||
-    !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(source))
+  const { inline, normalized } = util.prepareCompilerInput(
+    markdown,
+    opts,
+    'VueComponent'
+  )
   const parseOptions = parse.toParseOptions(opts)
 
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
 
-  const processedInput = inline ? source : util.prepareBlockInput(source)
+  const processedInput = inline
+    ? normalized
+    : util.prepareBlockInput(normalized)
 
   const astNodes = parse.parseMarkdown(
     processedInput,
@@ -836,10 +746,23 @@ export function compiler(
 export const MarkdownProvider: Component<{
   options?: VueOptions
   children?: unknown
-}> = props => {
-  provide(MarkdownOptionsKey, props.options)
-  return props.children as VNode
-}
+}> = defineComponent({
+  name: 'MarkdownProvider',
+  props: {
+    children: {
+      default: undefined,
+      type: null as unknown as () => unknown,
+    },
+    options: {
+      default: undefined,
+      type: Object as () => VueOptions | undefined,
+    },
+  },
+  setup(props, { slots }) {
+    provide(MarkdownOptionsKey, props.options)
+    return () => (props.children ?? slots.default?.() ?? null) as VNode | null
+  },
+})
 
 /**
  * A Vue component for easy markdown rendering. Feed the markdown content as a direct child
@@ -852,36 +775,61 @@ export const Markdown: Component<{
   children?: string | null
   options?: VueOptions
   [key: string]: unknown
-}> = props => {
-  const contextOptions = inject(MarkdownOptionsKey, undefined)
+}> = defineComponent({
+  inheritAttrs: false,
+  name: 'Markdown',
+  props: {
+    children: {
+      default: undefined,
+      type: String,
+    },
+    options: {
+      default: undefined,
+      type: Object as () => VueOptions | undefined,
+    },
+  },
+  setup(props, { attrs, slots }) {
+    const contextOptions = inject(MarkdownOptionsKey, undefined)
 
-  const mergedOptions = computed(() => {
-    var merged = { ...contextOptions, ...props.options }
-    merged.overrides = {
-      ...contextOptions?.overrides,
-      ...props.options?.overrides,
-    }
-    return merged
-  })
-
-  const content =
-    props.children === null || props.children === undefined
-      ? ''
-      : props.children
-
-  const { options: _, children: __, ...restProps } = props
-
-  const jsx = computed(() =>
-    compiler(content, {
-      ...mergedOptions.value,
-      wrapperProps: {
-        ...mergedOptions.value?.wrapperProps,
-        ...restProps,
-      },
+    const mergedOptions = computed(() => {
+      const merged: VueOptions = { ...contextOptions, ...props.options }
+      merged.overrides = {
+        ...contextOptions?.overrides,
+        ...props.options?.overrides,
+      }
+      return merged
     })
-  )
 
-  return jsx.value as VNode
-}
+    const content = computed(() => {
+      if (props.children != null) {
+        return props.children
+      }
+      const slotNodes = slots.default?.()
+      if (!slotNodes) {
+        return ''
+      }
+      let text = ''
+      for (let i = 0; i < slotNodes.length; i++) {
+        const node = slotNodes[i]
+        if (typeof node.children === 'string') {
+          text += node.children
+        }
+      }
+      return text
+    })
+
+    const jsx = computed(() =>
+      compiler(content.value, {
+        ...mergedOptions.value,
+        wrapperProps: {
+          ...mergedOptions.value?.wrapperProps,
+          ...attrs,
+        },
+      })
+    )
+
+    return () => jsx.value
+  },
+})
 
 export default Markdown

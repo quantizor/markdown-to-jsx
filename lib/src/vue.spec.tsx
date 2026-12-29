@@ -1,6 +1,6 @@
 /** @jsxImportSource vue */
 
-import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test'
+import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { createSSRApp, defineComponent, h, type Slots, type VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { $ } from './constants.ts'
@@ -9,6 +9,8 @@ import type { MarkdownToJSX } from './types.ts'
 import Markdown, {
   astToJSX,
   compiler,
+  MarkdownOptionsKey,
+  MarkdownProvider,
   parser,
   RuleType,
   sanitizer,
@@ -842,56 +844,60 @@ describe('parser and astToJSX', () => {
   })
 })
 
-interface MarkdownProps {
-  children?: string | null
-  options?: VueOptions
-  [key: string]: unknown
-}
-
-type MarkdownComponent = (props: MarkdownProps) => VNode | VNode[] | null
-
 describe('Markdown component', () => {
   afterEach(() => {
     mock.restore()
   })
 
-  it('should render markdown via component', () => {
-    spyOn(console, 'warn').mockImplementation(() => {})
-    const result = (Markdown as MarkdownComponent)({ children: '# Hello' })
-    expect(getVNodeType(result)).toBe('h1')
-    expect(extractTextContent(result)).toBe('Hello')
-  })
-
-  it('should convert null children to an empty string and render null', () => {
-    spyOn(console, 'warn').mockImplementation(() => {})
-    const result = (Markdown as MarkdownComponent)({ children: null })
-    expect(result).toBeNull()
-  })
-
-  it('should merge additional props into wrapperProps', () => {
-    spyOn(console, 'warn').mockImplementation(() => {})
-    const result = (Markdown as MarkdownComponent)({
-      children: '# Hello\n\n## World',
-      'data-testid': 'markdown-wrapper',
-      id: 'test-id',
-    })
-    expect(getVNodeType(result)).toBe('div')
-    expect(getProp(result, 'data-testid')).toBe('markdown-wrapper')
-    expect(getProp(result, 'id')).toBe('test-id')
-  })
-
-  it('should pass options through to compiler', () => {
-    spyOn(console, 'warn').mockImplementation(() => {})
-    const result = (Markdown as MarkdownComponent)({
-      children: '# Hello',
-      options: {
-        overrides: {
-          h1: { props: { class: 'custom-class' } },
-        },
+  it('should render markdown via component', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(Markdown, { children: '# Hello' })
       },
     })
-    expect(getVNodeType(result)).toBe('h1')
-    expect(getProp(result, 'class')).toBe('custom-class')
+    expect(await renderToString(app)).toBe('<h1 id="hello">Hello</h1>')
+  })
+
+  it('should convert null children to an empty string and render null', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(Markdown, { children: null })
+      },
+    })
+    expect(await renderToString(app)).toBe('<!---->')
+  })
+
+  it('should merge additional props into wrapperProps', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(Markdown, {
+          children: '# Hello\n\n## World',
+          'data-testid': 'markdown-wrapper',
+          id: 'test-id',
+        })
+      },
+    })
+    expect(await renderToString(app)).toBe(
+      '<div data-testid="markdown-wrapper" id="test-id"><h1 id="hello">Hello</h1><h2 id="world">World</h2></div>'
+    )
+  })
+
+  it('should pass options through to compiler', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(Markdown, {
+          children: '# Hello',
+          options: {
+            overrides: {
+              h1: { props: { class: 'custom-class' } },
+            },
+          },
+        })
+      },
+    })
+    expect(await renderToString(app)).toBe(
+      '<h1 id="hello" class="custom-class">Hello</h1>'
+    )
   })
 })
 
@@ -1591,20 +1597,65 @@ describe('renderer edge cases', () => {
 })
 
 describe('MarkdownProvider (provide/inject)', () => {
-  it('should export MarkdownProvider', () => {
-    const { MarkdownProvider } = require('./vue.tsx')
-    expect(typeof MarkdownProvider).toBe('function')
+  it('propagates options through provide/inject and renders default slot content', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(
+          MarkdownProvider,
+          {
+            options: {
+              overrides: {
+                h1: { props: { class: 'ctx-heading' } },
+              },
+            },
+          },
+          {
+            default: () =>
+              h(Markdown, { class: 'wrap' }, { default: () => '# Hello' }),
+          }
+        )
+      },
+    })
+    expect(typeof MarkdownOptionsKey).toBe('symbol')
+    expect(await renderToString(app)).toBe(
+      '<!--[--><h1 id="hello" class="ctx-heading">Hello</h1><!--]-->'
+    )
   })
 
-  it('should export MarkdownOptionsKey', () => {
-    const { MarkdownOptionsKey } = require('./vue.tsx')
-    expect(typeof MarkdownOptionsKey).toBe('symbol')
-  })
-
-  it('should export the provide/inject pair with correct types, since full provide/inject testing requires the Vue runtime', () => {
-    const { MarkdownProvider, MarkdownOptionsKey } = require('./vue.tsx')
-    expect(typeof MarkdownProvider).toBe('function')
-    expect(typeof MarkdownOptionsKey).toBe('symbol')
+  it('merges context and local overrides and forwards attrs to wrapperProps', async () => {
+    const app = createSSRApp({
+      render() {
+        return h(
+          MarkdownProvider,
+          {
+            options: {
+              forceWrapper: true,
+              overrides: {
+                em: { props: { class: 'ctx-em' } },
+              },
+            },
+          },
+          {
+            default: () =>
+              h(
+                Markdown,
+                {
+                  class: 'local-wrap',
+                  options: {
+                    overrides: {
+                      strong: { props: { class: 'local-strong' } },
+                    },
+                  },
+                },
+                { default: () => '*a* **b**' }
+              ),
+          }
+        )
+      },
+    })
+    expect(await renderToString(app)).toBe(
+      '<!--[--><span class="local-wrap"><em class="ctx-em">a</em> <strong class="local-strong">b</strong></span><!--]-->'
+    )
   })
 })
 

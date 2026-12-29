@@ -193,7 +193,7 @@ Common one-liners, all through the same mechanism:
 
 There is no built-in tag allow-list option. Build one by unwrapping (`({ children }) => children`) or dropping (`() => null`) each tag you want gone, or set `disableParsingRawHTML: true` to render every raw HTML tag as literal text.
 
-Override keys match the source tag's exact case: `<MyThing />` needs the key `MyThing`, and a `mything` key will not fire.
+A tag that starts with an uppercase letter finds its override key ignoring case (`<CARD>` matches `Card`, `<MyThing />` matches `mything`), while a lowercase tag only matches its exact lowercase key (`<card>` never matches `Card`).
 
 ## renderRule
 
@@ -346,7 +346,7 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 
 **Leading whitespace in an HTML block is trimmed** relative to the first line's indentation, so the block does not collide with indented-code syntax.
 
-**Override keys are case-sensitive** and match the tag as written in the source.
+**Lowercase tags match only lowercase override keys.** A tag starting with an uppercase letter finds its override key ignoring case (`<CARD>` finds `Card`), while a lowercase tag (`<card>`) never finds `Card`.
 
 **Event handler props are dropped before rendering.** Non-function `on*` event handler props (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) stay on the parsed node for `renderRule` and `parser()` and are dropped before rendering in every compiler unless opt-in `evalUnserializableExpressions: true` evaluates them to real functions. Non-`on*` unserializable expressions (including non-handler functions like `renderRow={() => ...}` and variables like `value={someVar}`) still arrive as strings.
 
@@ -366,8 +366,6 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 - Don't enable `evalUnserializableExpressions` on content you did not write. It runs `eval()` on JSX prop expressions. For untrusted input, look up handlers by name in `renderRule` instead.
 - Don't disable `tagfilter` for user-generated content; it is the guard that escapes `<script>` and the other filtered tags while keeping their source visible as inert text.
 - Don't reach for `dangerouslySetInnerHTML`. Raw HTML in the source already becomes real elements.
-- Don't call `compiler(..., { ast: true })`. That option is gone in v9; use `parser()`.
-- Don't pass `namedCodesToUnicode`. Removed in v9; the full HTML entity table is built in.
 
 ## v9 notes
 
