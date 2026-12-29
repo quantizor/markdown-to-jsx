@@ -5178,4 +5178,59 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
   ])('does not treat raw-text-like text inside %s as hiding footnotes', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)
   })
+
+  it.each([
+    [
+      'hidden style inside escaped declaration tag (seed 11)',
+      '<!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'inline declaration after BOM close tag (seed 11)',
+      '</div\uFEFF><!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '&lt;/div\uFEFF><!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'hidden textarea inside escaped meta tag (seed 20b)',
+      '" onclick=alert(1)><title>a\n\n<!--</title><meta <textarea><script>alert(1)</script><a title="-->x <textarea a={><script>alert(1)</script>}',
+      '" onclick=alert(1)><title>a\n\n<!--</title>&lt;meta &lt;textarea>&lt;script>alert(1)&lt;/script>&lt;a title="-->x &lt;textarea a={>&lt;script>alert(1)&lt;/script>}',
+    ],
+    [
+      'unclosed HTML comment before script tag (seed 12)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><div 0=1 onclick=1><!--<script>alert(1)</script>',
+      '<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;div 0=1 onclick=1>&lt;!--&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'comment containing noembed and script before handler component (seed 12)',
+      '<!-- x><noembed><script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script><Foo onclick={[1]}>f</Foo>',
+      '<!-- x><noembed>&lt;script type="application/json" title="&lt;img onerror=1>">&lt;!--&lt;script>&lt;/script>&lt;script>alert(1)&lt;/script>-->&lt;/script><Foo >f</Foo>',
+    ],
+    [
+      'newline before stripped event handler keeps closing bracket on line (pullfrog witness)',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo\nonclick=alert(1)>f</Foo><!--\r-->',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo >f</Foo><!--\n-->',
+    ],
+    [
+      'comment after htmlBlock in list item stays inline (seed 14)',
+      '- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)</title a="`<style>`',
+      '- <b>f</b><!-- c --><img src=x> onclick=alert(1)&lt;/title a="`<style>`',
+    ],
+    [
+      'unclosed tag before script block neutralizes script opener (seed 17)',
+      '[^1]:&#106avascript:alert(1)<div>\n\n```\n```\u000B\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n[l](/u "--><img src=x onerror=alert(1)>")<Foo [r]:\rjavascript:alert(1)\n<script><pre title="<script>alert(1)</script>">',
+      '[^1]: <!---->&#106avascript:alert(1)<div>\n\n````\n```\u000B\n\n</div>\n\n````\n\n<img src=x>\n\n[l](/u "-->&lt;img src=x onerror=alert(1)>")&lt;Foo \\[r\\]:\njavascript:alert(1)\n\n&lt;script><pre title="<script>alert(1)</script>">',
+    ],
+    [
+      'hidden style inside escaped anchor tag (seed 20a)',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n<a title=">- <br>\n  `<img src=x onerror=alert(1)>`\n<STYLE></div title="><script>alert(1)</script>">',
+      '<!--><div>a\n\n\n<?</div>\n<p><!x a\n\n&lt;a title=">- &lt;br>\n  `&lt;img src=x onerror=alert(1)>`\n&lt;STYLE>&lt;/div title=">&lt;script>alert(1)&lt;/script>">',
+    ],
+    [
+      'unclosed script with comment and CDATA before iframe (seed 2)',
+      '<SCRIPT><p><!-- a\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><iframe srcdoc="x"></iframe>',
+      '<SCRIPT>&lt;p>&lt;!-- a\n\n&lt;section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>&lt;iframe srcdoc="x">&lt;/iframe>',
+    ],
+  ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
+    expect(astToMarkdown(parser(input))).toBe(expected)
+  })
 })

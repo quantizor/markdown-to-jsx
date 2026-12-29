@@ -10565,4 +10565,39 @@ describe('HTML5 raw-text closer and quote-aware tag-end scanning', () => {
     )
     expect(Object.keys(refs)).toEqual([])
   })
+
+  it.each([
+    [
+      'hidden style inside escaped declaration tag (seed 11)',
+      '<!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'hidden textarea inside escaped meta tag (seed 20b)',
+      '" onclick=alert(1)><title>a\n\n<!--</title><meta <textarea><script>alert(1)</script><a title="-->x <textarea a={><script>alert(1)</script>}',
+      '" onclick=alert(1)><title>a\n\n<!--</title>&lt;meta &lt;textarea>&lt;script>alert(1)&lt;/script>&lt;a title="-->x &lt;textarea a={>&lt;script>alert(1)&lt;/script>}',
+    ],
+    [
+      'unclosed HTML comment before script tag (seed 12)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><div 0=1 onclick=1><!--<script>alert(1)</script>',
+      '<section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>&lt;div 0=1 onclick=1><!--&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'newline before stripped event handler keeps closing bracket on line (pullfrog witness)',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo\nonclick=alert(1)>f</Foo><!--\r-->',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo >f</Foo><!--\r-->',
+    ],
+    [
+      'hidden style inside escaped anchor tag (seed 20a)',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n<a title=">- <br>\n  `<img src=x onerror=alert(1)>`\n<STYLE></div title="><script>alert(1)</script>">',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n&lt;a title=">- &lt;br>\n  `&lt;img src=x onerror=alert(1)>`\n&lt;STYLE>&lt;/div title=">&lt;script>alert(1)&lt;/script>">',
+    ],
+    [
+      'unclosed script with comment and CDATA before iframe (seed 2)',
+      '<SCRIPT><p><!-- a\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><iframe srcdoc="x"></iframe>',
+      '<SCRIPT><p><!-- a\n\n<section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]><iframe ></iframe>',
+    ],
+  ])('neutralizes %s', (_name, input, expected) => {
+    expect(p.stripDangerousHtml(input, true, false, true)).toBe(expected)
+  })
 })

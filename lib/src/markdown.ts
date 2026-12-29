@@ -2098,8 +2098,30 @@ function compileListItemChildren(
       var curBlock = isBlockListChild(type)
       if (curBlock && (prevBlock || sawRawHtml)) {
         content += '\n\n'
-      } else if (prevBlock || curBlock) {
+      } else if (curBlock) {
         content += '\n'
+      } else if (prevBlock) {
+        var keepInline = false
+        var cur = item[i]
+        if (
+          item[i - 1].type === RuleType.htmlBlock &&
+          cur.type === RuleType.htmlComment &&
+          !cur.raw
+        ) {
+          for (var k = i + 1; k < item.length; k++) {
+            var kt = item[k].type
+            if (isBlockListChild(kt)) {
+              break
+            }
+            if (kt === RuleType.codeInline) {
+              keepInline = true
+              break
+            }
+          }
+        }
+        if (!keepInline) {
+          content += '\n'
+        }
       }
     }
     sawRawHtml =
