@@ -1,6 +1,6 @@
 # Compilers
 
-The six output compilers (react, native, solid, vue, html, markdown) turn the parser's AST into elements or strings. This spec holds the rules they share, one section per compiler, and how their output differs. Sanitization rules and the downstream-renderer reading behind each markdown-output screen live in standards/security.md, and the form each screen writes lives here; the React element-creation cost findings live in standards/performance.md ("React dev-mode floor"); the parity testing rule lives in AGENTS.md ("Compiler parity").
+The six output compilers (react, native, solid, vue, html, markdown) turn the parser's AST into elements or strings. This spec holds the rules they share, one section per compiler, and how their output differs. Sanitization rules and the downstream-renderer reading behind each markdown-output screen live in standards/security.md, and the form each screen writes lives here; the React element-creation cost findings live in standards/performance.md ("React dev-mode floor"); the parity testing rule lives in AGENTS.md ("Structural invariants").
 
 ## Shared rules
 
@@ -424,6 +424,10 @@ When `astToNative` returns, it returns:
 - one result that is a string: the string in a Text
 - several results: the wrapper (`View`, `Text` under `forceInline`, or a custom component), with every stray top-level string in a View wrapper wrapped in Text
 
+Ad-hoc checks:
+
+- `react-native` cannot be imported directly in `bun -e`; preload the mock (`bun --preload ./lib/src/__mocks__/react-native.ts`), then walk React elements via `.type` and `.props.children`.
+
 ## Renderer parity
 
 | Compiler | Element assembly | Class prop | Raw markup prop | Heading id | Wrapper default | `renderRule` `next()` returns |
@@ -454,5 +458,5 @@ When adding an output compiler `<name>`, the change carries:
 - peer: a view library is an optional peer (`peerDependencies` with a permissive range, `peerDependenciesMeta.<pkg>.optional`) and a `devDependencies` entry
 - gates: a `TARGETS` row in `scripts/metrics-targets.ts`; an `OUTPUTS` row in `scripts/emit-selfcheck.ts` for a string-serializable output; in `lib/src/security-parity.spec.ts`, a row in each per-compiler `it.each` table and an `it` in the per-compiler block of describe 'security sink parity' (one per compiler, run for every `CASES` entry), and a `SINKS` entry in `scripts/html-fuzz.ts`; the entry added to the import pattern `scripts/llms-snippets.ts` executes, when its lib/llms.txt snippets run under `bun -e` from lib/ (fences importing any other entry are skipped)
 - harnesses: a DOM framework target gets a `<name>-root` container in browser/index.html, a mount over `outs('<name>-root')` in browser/src/index.ts (as solid and vue are mounted), and a `RENDERERS` entry in browser/tests/renderers.spec.ts; a React Native target renders the corpus in native/App.tsx (specs/harnesses.md)
-- tests: the compiler's own spec, written first, plus the assertion every existing regression carries per AGENTS.md, "Compiler parity"; testing helpers are `devDependencies`
-- docs: the entry-point section and option notes in lib/README.md, mirrored to `lib/src/i18n/{en,hi,zh}/README.md` (AGENTS.md, "Internationalization"); the entry-point table in lib/llms.txt; the compiler count, "Compiler parity", and "Key library files" in AGENTS.md; a section and a "Renderer parity" row in this spec
+- tests: the compiler's own spec, written first, plus the assertion every existing regression carries per AGENTS.md, "Structural invariants"; testing helpers are `devDependencies`
+- docs: the entry-point section and option notes in lib/README.md, mirrored to `lib/src/i18n/{en,hi,zh}/README.md` (standards/i18n.md); the entry-point table in lib/llms.txt; the compiler count and parity list in AGENTS.md; a section and a "Renderer parity" row in this spec

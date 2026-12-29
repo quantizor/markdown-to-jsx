@@ -1,6 +1,6 @@
 Security standards
 
-Depth behind the security rules in AGENTS.md ("Inputs and error handling", "Security").
+Depth behind the security rules in AGENTS.md ("Structural invariants").
 
 Threat model
 
@@ -96,10 +96,10 @@ As in the GFM extension, only each matching tag's leading `<` is replaced (`&lt;
 
 Evaluation is opt-in and stays opt-in
 
-JSX prop expressions that cannot be serialized (functions, free variables) are kept as strings by default; `evalUnserializableExpressions` runs `eval()` on them (rule: AGENTS.md, "Security"). Documentation never presents the option without the untrusted-input warning beside it.
+JSX prop expressions that cannot be serialized (functions, free variables) are kept as strings by default; `evalUnserializableExpressions` runs `eval()` on them (rule: AGENTS.md, "Structural invariants"). Documentation never presents the option without the untrusted-input warning beside it.
 
 Rules for changing any of this
 
-The change rules are in AGENTS.md ("Security"). A trusted internal constant interpolated raw into a quoted attribute (a font stack, a class name) closes the attribute at its first quote and drops everything after it, which is why constants are escaped too.
+The change rules are in AGENTS.md ("Structural invariants", "Must-practices"). A trusted internal constant interpolated raw into a quoted attribute (a font stack, a class name) closes the attribute at its first quote and drops everything after it, which is why constants are escaped too.
 
 - `scripts/html-fuzz.ts` must stay clean (how it reads each output: specs/tooling.md, "Security fuzz"). It fails on an unsafe reading of any output, on a live tagfilter element in the html, React, Solid, and Vue outputs, on a live tagfilter element escalated by markdown or `html(..., { tagfilter: false })` output, on an `attributeName` targeting a URL or `on*` attribute, and on the parser's lazy line marker reaching the AST. It allows attributes that hold no script; which ones: specs/tooling.md, "Security fuzz" (`findPropDanger` and `dangerOf`).

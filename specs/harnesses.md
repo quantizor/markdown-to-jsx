@@ -117,7 +117,7 @@ Measurement and comparison:
 
 ## Site demo workspace
 
-Purpose: the published demo page (site/), an editor and preview over a full-screen WebGPU lava lamp. Visual changes need consent (AGENTS.md, "Not applicable here").
+Purpose: the published demo page (site/), an editor and preview over a full-screen WebGPU lava lamp. Visual changes need consent (AGENTS.md, "Structural invariants").
 
 - site/lava-lamp-shader.ts holds the WGSL apart from the React component, since the shader is what makes the scene expensive. `generateShaderCode` returns one module with entry points `simulate` (compute: particle physics), `vs_main`, and `fs_main` (fullscreen raymarch of the blended distance field). The WGSL string carries its own comments, which are string content.
 - `generateParticleLoad` copies particles into a `var<private>` array once per pixel: the particle buffer is `read_write` (the compute stage writes it), and a writable storage buffer may alias, so the compiler cannot hoist loads out of `map()`.

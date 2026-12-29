@@ -1,6 +1,6 @@
 # Tooling
 
-Build, quality gates, CI, measurement, release, and generator scripts: the mechanisms behind the commands and rules in AGENTS.md ("Git and process", "Repository configuration"). Benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md.
+Build, quality gates, CI, measurement, release, and generator scripts: the mechanisms behind the commands and rules in AGENTS.md ("Must-practices", "Commands"). Benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md.
 
 ## Build
 
@@ -189,7 +189,7 @@ Purpose: report the bytes a consumer ships for each public entry (`bun run size`
 
 ## Release attribution
 
-Purpose: credit every commit behind a changeset (the rule for writing credits is in AGENTS.md, "Prose and communication").
+Purpose: credit every commit behind a changeset (the rule for writing credits is in standards/conventions.md).
 
 - `scripts/changelog.cjs` is the changesets changelog generator, wired as `changelog` in `.changeset/config.json` with a `maintainers` list (names and emails `isMaintainer` matches, never thanked). It is loaded with `require()` by @changesets/apply-release-plan, so it stays CommonJS; scripts/changelog.d.ts gives its importer real types. Unlike the stock generator, which cites one commit found with `--diff-filter=A`, it cites every add and modify, oldest first, and thanks their people.
 - `ATTRIBUTION_LOG_ARGS` (`log --reverse --diff-filter=AM`) is shared with scripts/changeset-credits.ts so release notes and the credits report agree.
@@ -209,7 +209,7 @@ Git authors and `Co-authored-by` trailers are both reported; agents are listed s
 
 ## i18n validation
 
-Purpose: hold every translated README and UI string set in step with the English source (rule: AGENTS.md, "Internationalization").
+Purpose: hold every translated README and UI string set in step with the English source (rule: standards/i18n.md).
 
 When `bun run validate-i18n` (scripts/validate-i18n.ts) runs, it fails:
 
@@ -244,3 +244,8 @@ Table format:
 ## Stress fixture generator
 
 - `bun scripts/generate-fixture.ts` (package script `fixture`, no arguments) writes lib/src/stress-test.generated.md: every supported syntax element at each size in `sizes` (`tiny`, `short`, `medium`, `long`, `veryLong`).
+
+## llms.txt and docs/
+
+- `lib/llms.txt` is a hand-maintained machine-oriented cheatsheet (llmstxt.org), not a copy of the README: entry-point table, options table, condensed recipes, AST node shapes, do/don't, version notes. It ships in the npm package and `bun build-site` copies it to `docs/llms.txt`. Update it whenever an entry point, option, exported name, or AST node shape changes, and verify every snippet by running it. What earns a section is issue-tracker demand, not README structure: mine the tracker, where closed "how do I" issues are the best signal. It is human-adjacent and keeps its markdown formatting.
+- `docs/` is the published website (GitHub Pages, built by `site/`), not a documentation folder. Agent-facing depth docs live in `specs/` and `standards/`.
