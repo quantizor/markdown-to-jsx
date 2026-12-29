@@ -763,6 +763,9 @@ function compileCodeInline(
   state?: CompilerState
 ): string {
   var text = node.text
+  if (state && text.indexOf('<') !== -1 && FILTERED_TAG_OPEN_R.test(text)) {
+    state.emittedFilteredMask |= collectFilteredTagMask(text)
+  }
   if (
     codeTextIsUnsafe(text, options) ||
     (state && state.hiddenCloser !== null && text.indexOf('<') !== -1)

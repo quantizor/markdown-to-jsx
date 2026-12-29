@@ -117,7 +117,7 @@ export var FILTERED_TAG_OPEN_R: RegExp =
   /<(?:base|body|html|iframe|link|meta|noembed|noframes|noscript|plaintext|script|style|textarea|title|xmp)(?:[\t\n\f\r />]|$)/i
 var _sourceLiveRawMask = new WeakMap<MarkdownToJSX.ASTNode[], number | string>()
 var _scannedLiveRawMask = 0
-var _hadInlineMalformedEnd = false
+var _hadInlineMalformedTag = false
 
 export function getSourceLiveRawMask(
   nodes: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[]
@@ -361,11 +361,12 @@ function isPrecededByOddBackslashes(text: string, pos: number): boolean {
   return ((pos - 1 - bs) & 1) === 1
 }
 
-function startsHtmlBlockAt(
-  text: string,
-  lineStart: number,
-  len: number
-): boolean {
+function lineEndAfter(text: string, from: number, len: number): number {
+  var nl = text.indexOf('\n', from)
+  return nl === -1 ? len : nl + 1
+}
+
+function htmlBlockEndAt(text: string, lineStart: number, len: number): number {
   var p = lineStart
   var spaces = 0
   while (p < len && spaces < 3 && text.charCodeAt(p) === $.CHAR_SPACE) {
@@ -373,15 +374,60 @@ function startsHtmlBlockAt(
     spaces++
   }
   if (p + 1 >= len || text.charCodeAt(p) !== $.CHAR_LT) {
-    return false
+    return -1
   }
   var c1 = text.charCodeAt(p + 1)
-  return (
-    isASCIILetter(c1) ||
-    c1 === $.CHAR_SLASH ||
-    c1 === $.CHAR_EXCLAMATION ||
-    c1 === $.CHAR_QUESTION
-  )
+  if (c1 === $.CHAR_EXCLAMATION) {
+    if (
+      p + 3 < len &&
+      text.charCodeAt(p + 2) === $.CHAR_DASH &&
+      text.charCodeAt(p + 3) === $.CHAR_DASH
+    ) {
+      var ce = text.indexOf('-->', p + 2)
+      return ce === -1 ? len : lineEndAfter(text, ce + 3, len)
+    }
+    if (matchesFolded(text, p + 2, '[cdata[')) {
+      var cde = text.indexOf(']]>', p + 9)
+      return cde === -1 ? len : lineEndAfter(text, cde + 3, len)
+    }
+    if (p + 2 < len && isASCIILetter(text.charCodeAt(p + 2))) {
+      var ge = text.indexOf('>', p + 2)
+      return ge === -1 ? len : lineEndAfter(text, ge + 1, len)
+    }
+    return -1
+  }
+  if (c1 === $.CHAR_QUESTION) {
+    var pe = text.indexOf('?>', p + 2)
+    return pe === -1 ? len : lineEndAfter(text, pe + 2, len)
+  }
+  var nameStart = c1 === $.CHAR_SLASH ? p + 2 : p + 1
+  if (nameStart >= len || !isASCIILetter(text.charCodeAt(nameStart))) {
+    return -1
+  }
+  var nameEnd = nameStart + 1
+  while (
+    nameEnd < len &&
+    !isCF(text.charCodeAt(nameEnd), F.ASCII_WS | F.SLASH_GT)
+  ) {
+    nameEnd++
+  }
+  if (nameEnd < len) {
+    var after = text.charCodeAt(nameEnd)
+    if (
+      after === $.CHAR_SLASH &&
+      !(nameEnd + 1 < len && text.charCodeAt(nameEnd + 1) === $.CHAR_GT)
+    ) {
+      return -1
+    }
+  }
+  var tag = text.slice(nameStart, nameEnd).toLowerCase()
+  if (c1 !== $.CHAR_SLASH && TYPE1_TAGS.has(tag)) {
+    var t1Close = indexOfCi(text, `</${tag}>`, nameEnd, len)
+    return t1Close === -1
+      ? len
+      : lineEndAfter(text, t1Close + tag.length + 3, len)
+  }
+  return BLOCK_TAGS.has(tag) ? findBlankLine(text, lineStart, len) : -1
 }
 
 function isRefDefLine(text: string, lineStart: number, lt: number): boolean {
@@ -443,6 +489,7 @@ function runHtml5RawScanner(
   var foreignDepth = 0
   var liveMask = 0
   var nextLt = -2
+  var nextTick = skipMarkdownCode ? text.indexOf('`') : -1
   var nextFenceTick = skipMarkdownCode ? text.indexOf('```') : -1
   var nextTilde = skipMarkdownCode ? text.indexOf('~~~') : -1
   var nextCommentEnd = -2
@@ -450,7 +497,8 @@ function runHtml5RawScanner(
   var nextCdataEnd = -2
   var nextPiEnd = -2
   var nextBlankLine = -2
-  var blockPrefixLine = -1
+  var lineEnd = -1
+  var refLineStart = 0
   var blockPrefixEnd = -1
   var htmlBlockUntil = 0
   var mdNeutralize = neutralize && skipMarkdownCode
@@ -458,7 +506,7 @@ function runHtml5RawScanner(
   var out = ''
   var outStart = 0
   if (!(neutralize || strictCmInline)) {
-    _hadInlineMalformedEnd = false
+    _hadInlineMalformedTag = false
   }
 
   if (skipMarkdownCode) {
@@ -469,11 +517,11 @@ function runHtml5RawScanner(
       }
       pos = afterFence0
     }
-    if (!neutralize && pos < len && startsHtmlBlockAt(text, pos, len)) {
-      if (nextBlankLine < pos) {
-        nextBlankLine = findBlankLine(text, pos, len)
+    if (pos < len) {
+      var hb0 = htmlBlockEndAt(text, pos, len)
+      if (hb0 !== -1) {
+        htmlBlockUntil = hb0
       }
-      htmlBlockUntil = nextBlankLine
     }
   }
 
@@ -534,40 +582,38 @@ function runHtml5RawScanner(
       break
     }
     var atBlockStart = false
-    var refLineStart = 0
     if (skipMarkdownCode) {
-      if (neutralize || lt >= htmlBlockUntil) {
-        var prevBlank = text.lastIndexOf('\n\n', lt - 1)
-        var pStart =
-          prevBlank === -1 ? pos : prevBlank + 2 > pos ? prevBlank + 2 : pos
-        var tickScan = text.indexOf('`', pStart)
-        if (tickScan !== -1 && tickScan < lt) {
-          if (nextBlankLine < tickScan) {
-            nextBlankLine = findBlankLine(text, tickScan, len)
-            noCloseTickMask = 0
-          }
+      if (lt >= htmlBlockUntil) {
+        if (nextTick !== -1 && nextTick < pos) {
+          nextTick = text.indexOf('`', pos)
+        }
+        if (nextTick !== -1 && nextTick < lt) {
           var coveredLt = false
-          while (tickScan !== -1 && tickScan < lt) {
-            if (tickScan >= nextBlankLine) {
-              nextBlankLine = findBlankLine(text, tickScan, len)
+          while (nextTick !== -1 && nextTick < lt) {
+            if (nextBlankLine < nextTick) {
+              nextBlankLine = findBlankLine(text, nextTick, len)
               noCloseTickMask = 0
             }
-            var bs = tickScan - 1
+            if (lt >= nextBlankLine) {
+              nextTick = text.indexOf('`', nextBlankLine)
+              continue
+            }
+            var bs = nextTick - 1
             while (bs >= 0 && text.charCodeAt(bs) === $.CHAR_BACKSLASH) {
               bs--
             }
-            if (((tickScan - 1 - bs) & 1) === 1) {
-              tickScan = text.indexOf('`', tickScan + 1)
+            if (((nextTick - 1 - bs) & 1) === 1) {
+              nextTick = text.indexOf('`', nextTick + 1)
               continue
             }
-            var tickEnd = tickScan + 1
+            var tickEnd = nextTick + 1
             while (
               tickEnd < len &&
               text.charCodeAt(tickEnd) === $.CHAR_BACKTICK
             ) {
               tickEnd++
             }
-            var runLen = tickEnd - tickScan
+            var runLen = tickEnd - nextTick
             var maskBit = runLen < 32 ? 1 << runLen : 0
             if (maskBit === 0 || (noCloseTickMask & maskBit) === 0) {
               var search = text.indexOf('`', tickEnd)
@@ -581,6 +627,15 @@ function runHtml5RawScanner(
                   se++
                 }
                 if (se - search === runLen) {
+                  if (runLen >= 3) {
+                    var sNl = text.lastIndexOf('\n', search - 1)
+                    if (
+                      skipFencedCodeAt(text, sNl === -1 ? 0 : sNl + 1, len) !==
+                      -1
+                    ) {
+                      break
+                    }
+                  }
                   closed = se
                   break
                 }
@@ -589,46 +644,52 @@ function runHtml5RawScanner(
               if (closed !== -1) {
                 if (closed > lt) {
                   pos = closed
+                  nextTick = text.indexOf('`', closed)
                   coveredLt = true
                   break
                 }
-                tickScan = text.indexOf('`', closed)
+                nextTick = text.indexOf('`', closed)
                 continue
               }
               if (maskBit !== 0) {
                 noCloseTickMask |= maskBit
               }
             }
-            tickScan = text.indexOf('`', tickEnd)
+            nextTick = text.indexOf('`', tickEnd)
           }
           if (coveredLt) {
             continue
           }
         }
       }
-      var lNl = text.lastIndexOf('\n', lt - 1)
-      refLineStart = lNl === -1 ? 0 : lNl + 1
-      if (blockPrefixLine !== refLineStart) {
-        blockPrefixLine = refLineStart
+      if (lt > lineEnd) {
+        var lNl = text.lastIndexOf('\n', lt - 1)
+        refLineStart = lNl === -1 ? 0 : lNl + 1
+        var nextLineNl = text.indexOf('\n', lt)
+        lineEnd = nextLineNl === -1 ? len : nextLineNl
         blockPrefixEnd = findBlockPrefixEnd(text, refLineStart, len)
       }
       atBlockStart = lt <= blockPrefixEnd
-      if (
-        !neutralize &&
-        atBlockStart &&
-        lt >= htmlBlockUntil &&
-        startsHtmlBlockAt(text, refLineStart, len)
-      ) {
-        if (nextBlankLine < refLineStart) {
-          nextBlankLine = findBlankLine(text, refLineStart, len)
-          noCloseTickMask = 0
+      if (atBlockStart && lt >= htmlBlockUntil) {
+        var hbEnd = htmlBlockEndAt(text, refLineStart, len)
+        if (hbEnd !== -1) {
+          htmlBlockUntil = hbEnd
         }
-        htmlBlockUntil = nextBlankLine
       }
     }
+    var cmInline =
+      mdNeutralize ||
+      (strictCmInline && skipMarkdownCode && lt >= htmlBlockUntil)
+    var needCmCheck =
+      !(neutralize || strictCmInline) &&
+      skipMarkdownCode &&
+      lt >= htmlBlockUntil
     var c1 = text.charCodeAt(lt + 1)
 
     if (c1 === $.CHAR_EXCLAMATION) {
+      if (needCmCheck) {
+        _hadInlineMalformedTag = true
+      }
       if (
         lt + 3 < len &&
         text.charCodeAt(lt + 2) === $.CHAR_DASH &&
@@ -673,7 +734,7 @@ function runHtml5RawScanner(
             : nextCommentEnd <= nextBangCommentEnd
               ? nextCommentEnd + 3
               : nextBangCommentEnd + 4
-          if (mdNeutralize && !atBlockStart) {
+          if (cmInline && (!atBlockStart || strictCmInline)) {
             if (nextBlankLine < lt) {
               nextBlankLine = findBlankLine(text, lt, len)
             }
@@ -691,7 +752,41 @@ function runHtml5RawScanner(
           nextCdataEnd = cde === -1 ? len : cde
         }
         pos = nextCdataEnd === len ? len : nextCdataEnd + 3
-      } else if (mdNeutralize) {
+      } else if (
+        !neutralize &&
+        skipMarkdownCode &&
+        foreignDepth === 0 &&
+        matchesFolded(text, lt + 2, '[cdata[')
+      ) {
+        var cdClose = text.indexOf(']]>', lt + 9)
+        var cdFirstGt = findChar(
+          text,
+          lt + 9,
+          cdClose === -1 ? len : cdClose,
+          $.CHAR_GT
+        )
+        if (
+          strictCmInline &&
+          cdClose !== -1 &&
+          cdFirstGt !== -1 &&
+          cdFirstGt < cdClose
+        ) {
+          var cdInner = text.slice(cdFirstGt + 1, cdClose)
+          var cdTagLt = cdInner.indexOf('<')
+          if (
+            cdTagLt !== -1 &&
+            tagGt(cdInner, cdTagLt + 1, cdInner.length) === -1
+          ) {
+            pos = len
+            continue
+          }
+        }
+        if (cmInline) {
+          pos = lt + 1
+          continue
+        }
+        pos = cdFirstGt === -1 ? len : cdFirstGt + 1
+      } else if (cmInline) {
         var declCh = lt + 2 < len ? text.charCodeAt(lt + 2) : 0
         if (declCh < $.CHAR_A || declCh > $.CHAR_Z) {
           pos = lt + 1
@@ -700,33 +795,79 @@ function runHtml5RawScanner(
         if (nextBlankLine < lt) {
           nextBlankLine = findBlankLine(text, lt, len)
         }
-        var dBound = atBlockStart ? len : nextBlankLine
+        var dBound = atBlockStart && !strictCmInline ? len : nextBlankLine
         var dGtMd = findChar(text, lt + 2, dBound, $.CHAR_GT)
-        pos = dGtMd === -1 ? (atBlockStart ? len : lt + 1) : dGtMd + 1
+        pos =
+          dGtMd === -1
+            ? atBlockStart && !strictCmInline
+              ? len
+              : lt + 1
+            : dGtMd + 1
       } else {
         var dGt = findChar(text, lt + 2, len, $.CHAR_GT)
+        if (
+          !neutralize &&
+          skipMarkdownCode &&
+          lt < htmlBlockUntil &&
+          (dGt === -1 || dGt >= htmlBlockUntil)
+        ) {
+          if (strictCmInline) {
+            pos = htmlBlockUntil
+            continue
+          }
+          _hadInlineMalformedTag = true
+        }
         pos = dGt === -1 ? len : dGt + 1
       }
       continue
     }
 
     if (c1 === $.CHAR_QUESTION) {
-      if (mdNeutralize) {
+      if (needCmCheck) {
+        _hadInlineMalformedTag = true
+      }
+      if (cmInline) {
         if (nextBlankLine < lt) {
           nextBlankLine = findBlankLine(text, lt, len)
         }
-        var qBound = atBlockStart ? len : nextBlankLine
+        var qBound = atBlockStart && !strictCmInline ? len : nextBlankLine
         if (nextPiEnd < lt + 2) {
           var pe = text.indexOf('?>', lt + 2)
           nextPiEnd = pe === -1 ? len : pe
         }
         if (nextPiEnd === len || nextPiEnd >= qBound) {
-          pos = atBlockStart ? len : lt + 1
+          pos = atBlockStart && !strictCmInline ? len : lt + 1
         } else {
+          if (strictCmInline) {
+            var piFirstGt = findChar(text, lt + 2, nextPiEnd, $.CHAR_GT)
+            if (piFirstGt !== -1 && piFirstGt < nextPiEnd) {
+              var piInner = text.slice(piFirstGt + 1, nextPiEnd)
+              var piTagLt = piInner.indexOf('<')
+              if (
+                piTagLt !== -1 &&
+                tagGt(piInner, piTagLt + 1, piInner.length) === -1
+              ) {
+                pos = len
+                continue
+              }
+            }
+          }
           pos = nextPiEnd + 2
         }
       } else {
         var qGt = findChar(text, lt + 2, len, $.CHAR_GT)
+        if (
+          !neutralize &&
+          skipMarkdownCode &&
+          lt < htmlBlockUntil &&
+          (qGt === -1 || qGt >= htmlBlockUntil)
+        ) {
+          if (strictCmInline) {
+            pos = htmlBlockUntil
+            continue
+          }
+          _hadInlineMalformedTag = true
+        }
         pos = qGt === -1 ? len : qGt + 1
       }
       continue
@@ -749,9 +890,8 @@ function runHtml5RawScanner(
         }
         var endGt: number
         var endInlineMd =
-          !atBlockStart &&
-          (mdNeutralize ||
-            (strictCmInline && skipMarkdownCode && lt >= htmlBlockUntil))
+          (!atBlockStart && mdNeutralize) ||
+          (strictCmInline && skipMarkdownCode && lt >= htmlBlockUntil)
         if (endInlineMd) {
           var endWs = skipMask(text, endNameEnd, len, F.ASCII_WS)
           endGt =
@@ -767,12 +907,13 @@ function runHtml5RawScanner(
         } else {
           endGt = tagGt(text, endNameEnd, len)
           if (
-            !(neutralize || atBlockStart) &&
+            !neutralize &&
+            skipMarkdownCode &&
             lt >= htmlBlockUntil &&
             endGt !== -1 &&
             endGt > endNameEnd
           ) {
-            _hadInlineMalformedEnd = true
+            _hadInlineMalformedTag = true
           }
         }
         if (endGt === -1) {
@@ -791,16 +932,77 @@ function runHtml5RawScanner(
           }
           pos = endGt + 1
         }
-      } else if (mdNeutralize) {
+      } else if (
+        !neutralize &&
+        skipMarkdownCode &&
+        foreignDepth === 0 &&
+        matchesFolded(text, lt + 2, '[cdata[')
+      ) {
+        var cdClose = text.indexOf(']]>', lt + 9)
+        var cdFirstGt = findChar(
+          text,
+          lt + 9,
+          cdClose === -1 ? len : cdClose,
+          $.CHAR_GT
+        )
+        if (
+          strictCmInline &&
+          cdClose !== -1 &&
+          cdFirstGt !== -1 &&
+          cdFirstGt < cdClose
+        ) {
+          var cdInner = text.slice(cdFirstGt + 1, cdClose)
+          var cdTagLt = cdInner.indexOf('<')
+          if (
+            cdTagLt !== -1 &&
+            tagGt(cdInner, cdTagLt + 1, cdInner.length) === -1
+          ) {
+            pos = len
+            continue
+          }
+        }
+        if (cmInline) {
+          pos = lt + 1
+          continue
+        }
+        pos = cdFirstGt === -1 ? len : cdFirstGt + 1
+      } else if (cmInline) {
         pos = lt + 1
       } else {
+        if (needCmCheck) {
+          _hadInlineMalformedTag = true
+        }
         var bGt = findChar(text, lt + 2, len, $.CHAR_GT)
+        if (
+          !neutralize &&
+          skipMarkdownCode &&
+          lt < htmlBlockUntil &&
+          (bGt === -1 || bGt >= htmlBlockUntil)
+        ) {
+          if (strictCmInline) {
+            pos = htmlBlockUntil
+            continue
+          }
+          _hadInlineMalformedTag = true
+        }
         pos = bGt === -1 ? len : bGt + 1
       }
       continue
     }
 
     if (isASCIILetter(c1)) {
+      if (
+        !neutralize &&
+        skipMarkdownCode &&
+        lt >= htmlBlockUntil &&
+        isPrecededByOddBackslashes(text, lt)
+      ) {
+        if (strictCmInline) {
+          pos = lt + 1
+          continue
+        }
+        _hadInlineMalformedTag = true
+      }
       var nameEnd = lt + 2
       while (
         nameEnd < len &&
@@ -835,18 +1037,21 @@ function runHtml5RawScanner(
       var gt = tagGt(text, nameEnd, tagBound)
       if (gt === -1) {
         pos = mdNeutralize && !atBlockStart ? lt + 1 : len
-      } else if (bit === undefined) {
-        if (
-          strictCmInline &&
-          !neutralize &&
-          skipMarkdownCode &&
-          !atBlockStart &&
-          lt >= htmlBlockUntil &&
-          !isValidCommonMarkTagAttrs(text, nameEnd, gt)
-        ) {
+        continue
+      }
+      if (
+        !neutralize &&
+        skipMarkdownCode &&
+        lt >= htmlBlockUntil &&
+        !isValidCommonMarkTagAttrs(text, nameEnd, gt)
+      ) {
+        if (strictCmInline) {
           pos = lt + 1
           continue
         }
+        _hadInlineMalformedTag = true
+      }
+      if (bit === undefined) {
         if (
           (tagLower === 'svg' || tagLower === 'math') &&
           text.charCodeAt(gt - 1) !== $.CHAR_SLASH
@@ -874,7 +1079,33 @@ function runHtml5RawScanner(
         } else if (tagLower === 'plaintext') {
           pos = len
         } else {
-          var closeAt = findRawTextClose(text, tagLower, gt + 1)
+          var closeFrom = gt + 1
+          var closeAt = findRawTextClose(text, tagLower, closeFrom)
+          while (
+            closeAt !== -1 &&
+            !neutralize &&
+            skipMarkdownCode &&
+            closeAt >= htmlBlockUntil
+          ) {
+            var closeGtCheck = tagGt(text, closeAt + 2 + tagLower.length, len)
+            if (closeGtCheck === -1) {
+              closeAt = -1
+              break
+            }
+            var beforeCloseGt = text.charCodeAt(closeGtCheck - 1)
+            if (
+              beforeCloseGt === $.CHAR_CR ||
+              beforeCloseGt === $.CHAR_NEWLINE
+            ) {
+              if (!strictCmInline) {
+                _hadInlineMalformedTag = true
+                break
+              }
+              closeAt = findRawTextClose(text, tagLower, closeGtCheck + 1)
+              continue
+            }
+            break
+          }
           if (closeAt === -1) {
             pos = len
           } else {
@@ -899,7 +1130,7 @@ function runHtml5RawScanner(
 function scanHtml5LiveRawTags(source: string): number {
   runHtml5RawScanner(source, 0, false, true, 0, false)
   var mask = _scannedLiveRawMask
-  if (mask === 0 || !_hadInlineMalformedEnd) {
+  if (mask === 0 || !_hadInlineMalformedTag) {
     return mask
   }
   runHtml5RawScanner(source, 0, false, true, 0, true)

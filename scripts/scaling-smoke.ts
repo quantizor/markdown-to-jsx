@@ -578,6 +578,12 @@ const shapes: Array<{
     make: n => `${'<a x={ '.repeat(n)}${'} 0=1>'.repeat(n)}`,
     name: 'html-balanced-brace-failing-outer',
   },
+  {
+    compile: true,
+    make: n =>
+      `${'<span>x\n'.repeat(n)}<base <img\rsrc=x\ronerror=alert(1)>\`<style>\`<script></textarea></script\u000b>\n`,
+    name: 'markdown-raw-scanner-many-inline-tags',
+  },
 ]
 
 function cpuMs(): number {

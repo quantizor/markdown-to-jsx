@@ -992,7 +992,7 @@ function getBaseFilteredTags(
   const cache = getBaselineCache(source)
   if (!cache.common) {
     cache.common = new Set([
-      ...liveFilteredTags(source),
+      ...liveFilteredTags(micromark(source, { allowDangerousHtml: true })),
       ...liveFilteredTags(renderDownstream(source)),
       ...liveFilteredTags(renderCommonMark(source)),
     ])

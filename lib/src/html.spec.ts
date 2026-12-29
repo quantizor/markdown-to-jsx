@@ -4818,6 +4818,14 @@ describe('raw-mode container neutralization with tagfilter off', () => {
       '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
       '<div><div>&lt;title title="&lt;img onerror=1>">\n<p>&lt;/title a=&quot;</p><p>&lt;script&gt;alert(1)&lt;/script&gt;&quot;</p></div>',
     ],
+    [
+      '`<style>`<a title="--!>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<p><code>&lt;style&gt;</code>&lt;a title=&quot;--!&gt;content={&quot;0;url=javascript:alert(1)&quot;\f}&lt;style>&lt;script>alert(1)</script></p>',
+    ],
+    [
+      'a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<div><p>a &lt;script 0=1&gt;x</script></p><section>&lt;svg title="&lt;img onerror=1>">\n<p>&lt;![CDATA[&gt;&lt;script&gt;alert(1)&lt;/script&gt;]]&gt;&lt;/div x={a &gt;&lt;img src=x onerror=alert(1)&gt;}&gt;&lt;textarea 0=1&gt;</pre></p>&lt;script>alert(1)</script></div>',
+    ],
   ])('renders %j safely with tagfilter off', (input, expected) => {
     expect(compiler(input, { tagfilter: false })).toBe(expected)
   })

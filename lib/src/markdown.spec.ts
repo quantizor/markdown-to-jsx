@@ -5258,7 +5258,7 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
     [
       'cdata terminator inside escaped attribute quote (seed 34)',
       '<javascript:alert(1)//\u00a0><div>a\n\n<?</div>\n\n?>```\r\n<textarea\n```\n<![CDATA[x><a e="]]>">\n<!-- c --><script></textarea></script\u00a0>\n',
-      '[javascript:alert(1)//\u00a0]()<div>a\n\n<?</div>\n\n?>```\n\n\n&lt;textarea\n```\n<![CDATA[x>&lt;a e="]]>">\n<!-- c -->&lt;script>&lt;/textarea>&lt;/script\u00a0>',
+      '[javascript:alert(1)//\u00a0]()<div>a\n\n<?</div>\n\n?>```\n\n\n<textarea\n```\n<![CDATA[x>&lt;a e="]]>">\n<!-- c -->&lt;script>&lt;/textarea>&lt;/script\u00a0>',
     ],
     [
       'mid-line processing instruction after escaped lt (seed 45)',
@@ -5319,6 +5319,16 @@ describe('raw-text opener and footnote neutralization in markdown output', () =>
       'code-span script does not whitelist hidden script after escaped html block opener',
       '`<script>`\n<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\v>\n',
       '`<script>`\n\n&lt;base &lt;img\nsrc=x\nonerror=alert(1)>`<style>`&lt;script></textarea></script\v>\n',
+    ],
+    [
+      'malformed inline anchor before style does not whitelist trailing script (seed 265)',
+      '`<style>`<a title="--!>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '`<style>`&lt;a title="--!>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)</script>',
+    ],
+    [
+      'malformed inline filtered script tag does not whitelist hidden script',
+      'a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      'a &lt;script 0=1>x</script>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
     ],
   ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
     expect(astToMarkdown(parser(input))).toBe(expected)
