@@ -1,6 +1,6 @@
 # Tooling
 
-Build, quality gates, CI, measurement, release, and generator scripts: the mechanisms behind the commands and rules in AGENTS.md ("Git and process", "Repository configuration"). Benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md.
+Build, quality gates, CI, measurement, release, and generator scripts: the mechanisms behind the commands and rules in AGENTS.md ("Must-practices", "Commands"). Benchmark method is in standards/performance.md; the security gate's threat model is in standards/security.md.
 
 ## Build
 
@@ -91,12 +91,13 @@ Purpose: a differential fuzz that reads every output the way a browser and downs
 - `FRAGMENTS` is grouped by the reading difference each group targets (openers a tokenizer stays inside, values holding the end of earlier markup, built-in tag names an override lookup can answer, framework-acted attribute names, destinations another renderer splits, BOM handling, PI and CDATA terminators, and the rest); a new hole class gets its own group.
 - `URL_REMOVED_R` and `URL_LEADING_R` strip what a browser removes from a URL (tab, LF, CR anywhere; C0 controls and space at the start) before `DANGEROUS_SCHEME_R` tests it.
 - `SPACE_CODES` is every ECMAScript whitespace character, which the markdown output's destination scanner treats as a separator; `ODD_SPACES` is the subset a tokenizer or renderer can read differently.
-- `RENDERER_ONLY_PROPS` are props a framework acts on (`children`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `ref`). `READING_CHANGING_OVERRIDES` are renames that change how a renderer reads what follows the tag. `REGISTERED_TAG` and `REGISTERED_OVERRIDES` model a sink that registers `Foo`. `SELF_NAMED_FILTERED_OVERRIDES` maps `base`, `iframe`, `meta`, `script` (with a `nonce` prop), and `style` each to itself, and `noembed` to itself in another letter case (`NOEMBED`), which leaves each tag unrenamed and so filtered; `FRAGMENTS` writes filtered names in mixed letter case (`<SCRIPT>`, `</Style>`, `<Iframe `), so a compiler that compares a written name with its target by exact case renders a live filtered element. Its sinks, `html-self-named-filtered-overrides`, `solid-self-named-filtered-overrides`, and `vue-self-named-filtered-overrides`, render those outputs with them. `FILTERED_NAME_OVERRIDES` spreads those entries and adds filtered names mapped to a component (`Link`, `Textarea`) and to an unfiltered tag (`title` to `span`); its sink, `react-filtered-name-overrides`, renders the React tree with them, so a resolved component renders while a live filtered element is still a finding.
-- `findInTree` is a pre-order walk (template contents included); the first finding on a node wins. `findPropDanger` reads React and Vue props on `props` and Solid props on `p`, and reports a string element type in the tagfilter list as a live element. A component element type is a non-string type (a registered component function or class) or a capitalized string. After the renderer-only prop and `attributeName` checks, a prop on a component element is held as data and skips the handler and URL checks, except a URL attribute, and a handler (`on*`) on an element without `$$typeof` (Solid and Vue trees); a function value is always skipped; a bare handler (a `true` value) holds no script and is skipped, except an unprefixed one on a Solid element, which throws; `innerHTML` and `dangerouslySetInnerHTML` are read as markup.
+- `RENDERER_ONLY_PROPS` are props a framework acts on (`children`, `dangerouslySetInnerHTML`, `innerHTML`, `outerHTML`, `ref`). `READING_CHANGING_OVERRIDES` are renames that change how a renderer reads what follows the tag. `REGISTERED_TAG` and `REGISTERED_OVERRIDES` model a sink that registers `Foo`. Component-override sinks (`solid-component`, `react-component`) model a registered component that spreads `{...props}` onto a DOM element; `vue-component` uses `VueSpreadComponent`, which constructs a Vue VNode whose props and slot children are inspected by `findPropDanger`. `SELF_NAMED_FILTERED_OVERRIDES` maps `base`, `iframe`, `meta`, `script` (with a `nonce` prop), and `style` each to itself, and `noembed` to itself in another letter case (`NOEMBED`), which leaves each tag unrenamed and so filtered; `FRAGMENTS` writes filtered names in mixed letter case (`<SCRIPT>`, `</Style>`, `<Iframe `), so a compiler that compares a written name with its target by exact case renders a live filtered element. Its sinks, `html-self-named-filtered-overrides`, `solid-self-named-filtered-overrides`, and `vue-self-named-filtered-overrides`, render those outputs with them. `FILTERED_NAME_OVERRIDES` spreads those entries and adds filtered names mapped to a component (`Link`, `Textarea`) and to an unfiltered tag (`title` to `span`); its sink, `react-filtered-name-overrides`, renders the React tree with them, so a resolved component renders while a live filtered element is still a finding.
+- A 3-way escalation oracle guards against turning inert raw-mode text into live filtered tags: both `readDownstream` (`markdown` and `markdown-registered`, excluding `markdown-reading-changing-renames`) and `html-tagfilter-off-escalation` share the symmetric downstream baseline (`liveFilteredTags(source)`, `liveFilteredTags(renderDownstream(source))`, `liveFilteredTags(renderCommonMark(source))`), and `readDownstream` additionally includes `liveFilteredTags(htmlOff)` only when `ESCAPED_RAW_OPENER_R` does not match `htmlOff`. `html-tagfilter-off-escalation` runs when `ESCAPED_RAW_OPENER_R` matches `htmlOut` (an `escapeUnsafeTags`-escaped raw-text or foreign-content start tag with attributes and a raw `>`, distinguishing it from `escapeHtml`'s `&gt;`). Both fail when the rendered output produces a live `TAGFILTER_TAGS` tag absent from the baseline.
+- `findInTree` is a pre-order walk (template contents included); the first finding on a node wins. `findPropDanger` reads React and Vue props on `props` and Solid props on `p`, walks both `props.children` and `element.children` (recursing into Vue `{ default: () => children }` slot functions), and reports a string element type in the tagfilter list as a live element. It checks renderer-only props, `attributeName`, `style` (string, object, or array of objects), `content` refresh, `srcdoc`, slot-aware SVG data URLs (`opensSvgAsPage` logic), and every non-function `on*` prop (including bare `true` handlers) across React, Solid, and Vue; a function value is skipped; `innerHTML` and `dangerouslySetInnerHTML` are read as markup.
 
-When `dangerOf` judges an attribute whose value starts with `{`, the attribute is:
+When `dangerOf` judges an attribute, it checks `target === 'attributename'` (with `unwrapBrace`), `style`, `content`, `srcdoc`, non-empty `on*` handlers, and URL attributes with slot-aware SVG data URLs. When an attribute's value starts with `{`, the attribute is:
 
-- on an element whose name matches, case-insensitively, a capitalized tag written in the source or the registered tag: exempt, except a handler, which only the registered tag keeps
+- on an element whose name matches, case-insensitively, a capitalized tag written in the source or the registered tag: exempt, except a handler (`on*`), `attributeName`, `style`, `content`, and unsafe or slot-disallowed SVG data URLs, which are always judged
 - on a hyphenated or standard tag: judged like any other value
 - unless the handler attribute is empty: no finding, since it holds no script
 
@@ -188,7 +189,7 @@ Purpose: report the bytes a consumer ships for each public entry (`bun run size`
 
 ## Release attribution
 
-Purpose: credit every commit behind a changeset (the rule for writing credits is in AGENTS.md, "Prose and communication").
+Purpose: credit every commit behind a changeset (the rule for writing credits is in standards/conventions.md).
 
 - `scripts/changelog.cjs` is the changesets changelog generator, wired as `changelog` in `.changeset/config.json` with a `maintainers` list (names and emails `isMaintainer` matches, never thanked). It is loaded with `require()` by @changesets/apply-release-plan, so it stays CommonJS; scripts/changelog.d.ts gives its importer real types. Unlike the stock generator, which cites one commit found with `--diff-filter=A`, it cites every add and modify, oldest first, and thanks their people.
 - `ATTRIBUTION_LOG_ARGS` (`log --reverse --diff-filter=AM`) is shared with scripts/changeset-credits.ts so release notes and the credits report agree.
@@ -208,7 +209,7 @@ Git authors and `Co-authored-by` trailers are both reported; agents are listed s
 
 ## i18n validation
 
-Purpose: hold every translated README and UI string set in step with the English source (rule: AGENTS.md, "Internationalization").
+Purpose: hold every translated README and UI string set in step with the English source (rule: standards/i18n.md).
 
 When `bun run validate-i18n` (scripts/validate-i18n.ts) runs, it fails:
 
@@ -243,3 +244,8 @@ Table format:
 ## Stress fixture generator
 
 - `bun scripts/generate-fixture.ts` (package script `fixture`, no arguments) writes lib/src/stress-test.generated.md: every supported syntax element at each size in `sizes` (`tiny`, `short`, `medium`, `long`, `veryLong`).
+
+## llms.txt and docs/
+
+- `lib/llms.txt` is a hand-maintained machine-oriented cheatsheet (llmstxt.org), not a copy of the README: entry-point table, options table, condensed recipes, AST node shapes, do/don't, version notes. It ships in the npm package and `bun build-site` copies it to `docs/llms.txt`. Update it whenever an entry point, option, exported name, or AST node shape changes, and verify every snippet by running it. What earns a section is issue-tracker demand, not README structure: mine the tracker, where closed "how do I" issues are the best signal. It is human-adjacent and keeps its markdown formatting.
+- `docs/` is the published website (GitHub Pages, built by `site/`), not a documentation folder. Agent-facing depth docs live in `specs/` and `standards/`.

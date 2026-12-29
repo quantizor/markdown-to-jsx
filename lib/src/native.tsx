@@ -712,20 +712,17 @@ function render(
           htmlNode._reparseSource || rawSource
         )
         const props = htmlNodeProps(htmlNode, state.key, ctx.overrides)
-        const selfTagRegex = new RegExp(
-          `^<${htmlNode.tag}(\\s[^>]*)?>(\\s*</${htmlNode.tag}>)?$`,
-          'i'
-        )
-        if (selfTagRegex.test(cleanedText)) {
+        if (util.isEmptySelfTag(cleanedText, htmlNode.tag)) {
           return typeof props.children === 'string'
             ? emitHtmlElement(htmlNode.tag, props, [], output, state, ctx)
             : h(htmlNode.tag, props)
         }
 
         const parseOptions = parse.toParseOptions({
+          evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
-          slugify: options.slugify,
           sanitizer: sanitize,
+          slugify: options.slugify,
           tagfilter: true,
         })
         const astNodes = parse.parseMarkdown(
@@ -847,7 +844,7 @@ function render(
           : util.sanitizeAndEncodeUrlTarget(
               imageNode.target,
               sanitize,
-              'img',
+              util.svgSlotTag('img', ctx.overrides),
               'src'
             )
       if (!src) {
@@ -1086,63 +1083,25 @@ function render(
 
 const createRenderer = (ctx: CompileContext) => {
   const userRender = ctx.options.renderRule
-  const handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
-    ast.map(node => ('text' in node ? node.text : ''))
-  const renderer: MarkdownToJSX.ASTRender = (
+  const unwrap = (out: React.ReactNode[]) => (out.length === 1 ? out[0] : out)
+  const raw = util.createAstRenderer<React.ReactNode>(
+    (node, output, state) =>
+      render(node, (ast, s) => unwrap(output(ast, s)), state, ctx),
+    userRender
+      ? (next, node, renderChildren, state) =>
+          userRender(
+            () => next() ?? null,
+            node,
+            (children, childState) =>
+              unwrap(renderChildren(children, childState || state)),
+            state
+          )
+      : undefined
+  )
+  return (
     ast: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
     state: MarkdownToJSX.State = {}
-  ) => {
-    const nodes = Array.isArray(ast) ? ast : [ast]
-    const depth = (state.renderDepth || 0) + 1
-    if (depth > $.MAX_RENDER_DEPTH) {
-      return handleStackOverflow(nodes)
-    }
-    state.renderDepth = depth
-
-    const oldKey = state.key
-    const result: React.ReactNode[] = []
-    let lastWasString = false
-    const renderChildren = userRender
-      ? (
-          children: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
-          childState?: MarkdownToJSX.State
-        ) => renderer(children, childState || state)
-      : renderer
-    for (let i = 0; i < nodes.length; i++) {
-      state.key = i
-      let nodeOut: React.ReactNode
-      if (userRender) {
-        const currentNode = nodes[i]
-        nodeOut = userRender(
-          () => render(currentNode, renderer, state, ctx),
-          currentNode,
-          renderChildren,
-          state
-        )
-      } else {
-        nodeOut = render(nodes[i], renderer, state, ctx)
-      }
-      const isString = typeof nodeOut === 'string'
-      if (lastWasString && typeof nodeOut === 'string') {
-        const last = result.at(-1)
-        result[result.length - 1] =
-          (typeof last === 'string' ? last : '') + nodeOut
-      } else if (nodeOut != null) {
-        if (Array.isArray(nodeOut)) {
-          for (let j = 0; j < nodeOut.length; j++) {
-            result.push(nodeOut[j])
-          }
-        } else {
-          result.push(nodeOut)
-        }
-      }
-      lastWasString = isString
-    }
-    state.key = oldKey
-    state.renderDepth = depth - 1
-    return result.length === 1 ? result[0] : result
-  }
-  return renderer
+  ): React.ReactNode => unwrap(raw(ast, state))
 }
 
 const getTag = (
@@ -1227,11 +1186,15 @@ const mapHtmlTagToNativeComponent = (tag: string): React.ElementType => {
 const htmlNodeProps = (
   htmlNode: MarkdownToJSX.HTMLNode | MarkdownToJSX.HTMLSelfClosingNode,
   key: MarkdownToJSX.State['key'],
-  overrides: CompileContext['overrides']
+  overrides?: MarkdownToJSX.Overrides
 ): Record<string, unknown> => ({
   key,
   ...util.htmlAttrsToJSXProps(
-    util.withoutHandlerSource(htmlNode.tag, htmlNode.attrs, overrides, getTag)
+    util.screenOverriddenSvgAttrs(
+      util.withoutHandlerSource(htmlNode.attrs),
+      htmlNode.tag,
+      overrides
+    )
   ),
 })
 
@@ -1457,38 +1420,27 @@ export function compiler(
   const opts = { ...(options || {}) }
   opts.overrides = opts.overrides || {}
 
-  const _slug = opts.slugify || util.slugify
-  const _sanitize = opts.sanitizer || util.sanitizer
-
-  function compile(input: string): React.ReactNode {
-    const inline =
-      opts.forceInline ||
-      !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(input))
-    const parseOptions = parse.toParseOptions(opts)
-
-    const processedInput = inline ? input : util.prepareBlockInput(input)
-
-    const astNodes = parse.parseMarkdown(
-      processedInput,
-      { inline, refs },
-      parseOptions
-    )
-
-    return astToNative(astNodes, {
-      ...opts,
-      forceInline: inline,
-    })
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    util.validateCompilerArgs(markdown, opts.overrides, 'ReactComponent')
-  }
-
+  const { inline, normalized } = util.prepareCompilerInput(
+    markdown,
+    opts,
+    'ReactComponent'
+  )
+  const parseOptions = parse.toParseOptions(opts)
   const refs: {
     [key: string]: { target: string; title: string | undefined }
   } = Object.create(null)
+  const processedInput = inline
+    ? normalized
+    : util.prepareBlockInput(normalized)
 
-  return compile(util.stripByteOrderMark(markdown))
+  const astNodes = parse.parseMarkdown(
+    processedInput,
+    { inline, refs },
+    parseOptions
+  )
+
+  opts.forceInline = inline
+  return astToNative(astNodes, opts)
 }
 
 /**

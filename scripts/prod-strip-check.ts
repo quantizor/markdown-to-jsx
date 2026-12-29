@@ -2,14 +2,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { ALLOWED_CONSOLE_PREFIXES } from '../lib/src/__mocks__/console-prefixes.ts'
 
 const distDir = path.join(import.meta.dirname, '..', 'lib', 'dist')
-
-const FORBIDDEN_STRINGS = [
-  'Input contains an unsafe JavaScript/VBScript/data expression, it will not be rendered.',
-  'Input could not be decoded due to malformed syntax or characters, it will not be rendered.',
-  'Style attribute contains an unsafe URL expression, it will not be rendered.',
-]
 
 function listDistFiles(dir: string): string[] {
   const out: string[] = []
@@ -37,7 +32,7 @@ const violations: string[] = []
 for (const file of files) {
   const body = fs.readFileSync(file, 'utf8')
   const rel = path.relative(path.join(import.meta.dirname, '..'), file)
-  for (const needle of FORBIDDEN_STRINGS) {
+  for (const needle of ALLOWED_CONSOLE_PREFIXES) {
     if (body.includes(needle)) {
       violations.push(`${rel}: retains DEV warn string`)
     }

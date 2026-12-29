@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { attribution, changesetPath, isAgent } from './changelog.cjs'
+import { REPO_ROOT } from './metrics-targets.ts'
 
 interface Contributor {
   email: string
@@ -15,7 +16,6 @@ interface Contributor {
 const who = (credit: Contributor) => `${credit.name} <${credit.email}>`
 
 const CHANGESET_DIR = '.changeset'
-const REPO_ROOT = path.resolve(import.meta.dir, '..')
 
 function resolveChangeset(arg: string): string {
   if (arg.includes('/')) {

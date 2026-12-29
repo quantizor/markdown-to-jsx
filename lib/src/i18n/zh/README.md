@@ -625,8 +625,8 @@ const md = `<DatePicker timezone="UTC+5" startTime={1514579720511} />`
 - **JSX 属性会被智能解析** (v9.1+)，前提是大写标签匹配 `overrides` 中的某个键：
   - 数组和对象：`data={[1, 2, 3]}` → 解析为 `[1, 2, 3]`
   - 布尔值：`enabled={true}` → 解析为 `true`
-  - 函数：`onClick={() => ...}` → 出于安全考虑保持为字符串 (使用 [renderRule](#optionsrenderrule) 进行逐例处理，或参阅 [evalUnserializableExpressions](#optionsevalunserializableexpressions))
-  - 复杂表达式：`value={someVar}` → 保持为字符串
+  - 事件处理器：`onClick={() => ...}` 和其他非函数的 `on*` 属性 (花括号表达式、字符串和裸布尔属性，包括 `attr:on*`、`bool:on*` 和 `prop:on*`) → 保留在已解析的节点上供 [renderRule](#optionsrenderrule) 和 `parser()` 使用，并在每个编译器中渲染前移除，除非显式启用 [evalUnserializableExpressions](#optionsevalunserializableexpressions) 将其求值为真实函数
+  - 其他不可序列化的表达式：非 `on*` 函数 (`renderRow={() => ...}`) 和变量 (`value={someVar}`) → 仍作为字符串传入
 - **没有匹配键的标签就是 HTML**，无论大小写如何：每个属性值都保持原样书写，包括 `{…}`，并且事件处理器会被移除。没有 `Table` 键时，`<Table data={[1, 2, 3]} />` 得到 `data="{[1, 2, 3]}"`。若要接收已解析的属性，无论是在组件中还是在 [renderRule](#optionsrenderrule) 中，都请将该标签列入 `overrides`。
 - 某些属性会被保留：`a` (`href`, `title`)，`img` (`src`, `alt`, `title`)，`input[type="checkbox"]` (`checked`, `readonly`)，`ol` (`start`)，`td`/`th` (`style`)。
 - 元素映射：内联文本使用 `span`，内联代码使用 `code`，代码块使用 `pre > code`。
@@ -811,13 +811,13 @@ compiler('[foo](javascript:alert("foo"))', {
 
 - 内联事件处理程序：`onclick`、`onerror`、`onload` 以及任何其他 `on*` 属性。
 - 在 `href`、`src`、`action`、`formaction`、`poster`、`cite`、`background`、`data`、`longdesc` 和 `xlink:href` (或 `xlinkHref`) 中携带 `javascript:`、`vbscript:` 或非图像 `data:` scheme 的 URL 属性。隐藏在 HTML 实体后面的 scheme，例如 `java&#9;script:` 或无分号的 `&#106avascript:`，也会被解码并捕获。
-- 上述属性中的 SVG data URL (`data:image/svg+xml`)，图像源除外：`img` 的 `src` 和 `srcset`、`source` 的 `src` 和 `srcset`、`video` 的 `poster`、`input` 的 `src`，以及 `image` 的 `src`、`srcset`、`href` 和 `xlink:href`。`<meta>` 刷新 URL 视为链接。
+- 上述属性中的 SVG data URL (`data:image/svg+xml`)，图像源除外 (除非 `overrides` 将该标签映射到组件或其他标签)：`img` 的 `src` 和 `srcset`、`source` 的 `src` 和 `srcset`、`video` 的 `poster`、`input` 的 `src`，以及 `image` 的 `src`、`srcset`、`href` 和 `xlink:href`。`<meta>` 刷新 URL 视为链接。
 - URL 携带上述 scheme 的 `<meta>` 刷新的 `content` 属性，例如 `content="0;url=javascript:alert(1)"`。
 - 任何标签上的 `srcdoc` 属性。
 - 加载上述 scheme (`background:url(javascript:…)`、`image-set(…)`) 或使用旧式脚本钩子 (`expression()`、`-moz-binding`、`behavior`) 的 `style` 属性，即使 CSS 注释或转义隐藏了它们。
 - 仅对框架有意义的属性：`innerHTML`、`outerHTML`、`dangerouslySetInnerHTML`、`ref` 和 `children` (在您自己的组件上保留)，以及位于 Solid 的 `attr:`、`prop:` 或 `bool:` 前缀之后的上述任何一项。
 
-保留：保持原始格式的安全属性、`data:image` URL，以及您作为表达式传递给自己组件的事件处理程序 (`<MyButton onClick={fn} />`，其中 `MyButton` 是一个 `overrides` 键)，以及它们上面的裸布尔属性 (`<MyButton onClick />`)。React、React Native 和 Solid 会将事件处理程序作为字符串 prop 传给组件。凡是事件处理程序会落到真实元素上的地方，它都会被丢弃：HTML 和 markdown 输出中、渲染为元素的 override (`{ component: 'a' }`) 中，以及 Vue 中 (Vue 会把组件未声明的 props 传给其根元素)。
+保留：保持原始格式的安全属性、`data:image` URL，以及作为表达式传递给您自己组件的非事件处理器属性 (`<Table data={[1, 2, 3]} />`，其中 `Table` 是一个 `overrides` 键)。非函数的 `on*` 事件处理器属性 (包括花括号表达式如 `<MyButton onClick={fn} />` 和裸布尔属性如 `<MyButton onClick />`) 会保留在已解析的节点上供 `renderRule` 和 `parser()` 使用，并在每个编译器 (React、React Native、Solid、Vue、HTML 和 markdown) 中渲染前移除，使将属性展开到 DOM 元素上的组件无法执行它们；显式启用 `evalUnserializableExpressions: true` 时产生的真实函数处理器仍会到达组件。
 
 危险的标签名称 (`script`、`iframe`、`style` 等) 由 [`tagfilter`](#all-options) 选项单独转义，该选项默认启用。
 
@@ -1143,7 +1143,7 @@ AST 由以下节点类型组成 (使用 `RuleType` 检查节点类型)：
 解析器会智能解析 JSX 属性值，前提是大写标签匹配 `overrides` 中的某个键；其他所有标签都保持每个值的原样书写：
 
 - 数组/对象通过 `JSON.parse()` 解析：`rows={[["a", "b"]]}` → `attrs.rows = [["a", "b"]]`
-- 出于安全考虑，函数保持为字符串：`onClick={() => ...}` → `attrs.onClick = "() => ..."`
+- 非函数的 `on*` 事件处理器属性 (花括号表达式、字符串和裸布尔属性，包括 `attr:on*`、`bool:on*` 和 `prop:on*`) 会保留在已解析的 AST 上供 `renderRule` 和 `parser()` 使用 (`onClick={() => ...}` → `attrs.onClick = "() => ..."`)，并在每个编译器中渲染前移除，除非启用 `evalUnserializableExpressions: true` 将其求值为真实函数；非 `on*` 函数 (`renderRow={() => ...}`) 和变量 (`value={someVar}`) 仍作为字符串传入
 - 布尔值会被解析：`enabled={true}` → `attrs.enabled = true`
 
 #### AST 结构示例
@@ -1254,7 +1254,7 @@ const Table = ({ columns, data, ...props }) => {
 }
 ```
 
-**函数属性保持为字符串**以确保安全，前提是列入 `overrides` 的大写标签；任何其他标签都是 HTML，会失去其事件处理器。使用 [renderRule](#optionsrenderrule) 进行逐例处理，或参阅 [evalUnserializableExpressions](#optionsevalunserializableexpressions) 了解如何选择性启用 eval。
+**事件处理器属性在渲染前会被移除。** 非函数的 `on*` 事件处理器属性 (花括号表达式、字符串和裸布尔属性，包括 `attr:on*`、`bool:on*` 和 `prop:on*`) 会保留在已解析的节点上供 [renderRule](#optionsrenderrule) 和 `parser()` 使用，并在每个编译器中渲染前移除，除非显式启用 [evalUnserializableExpressions](#optionsevalunserializableexpressions) 将其求值为真实函数。非 `on*` 的不可序列化表达式 (包括非处理器函数如 `renderRow={() => ...}` 和变量如 `value={someVar}`) 仍作为字符串传入。
 
 **HTML 缩进**：您可以在 Markdown 中自由缩进 HTML。HTML 块中的前导空格会根据第一行的缩进进行修剪，因此其中缩进的行不会被读作代码块。
 

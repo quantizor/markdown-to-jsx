@@ -104,14 +104,14 @@ function render(
       const props = {
         key: state.key,
       } as Record<string, unknown>
+      var children = node.children
 
       if (node.alert) {
         props.className = `markdown-alert-${slug(node.alert.toLowerCase(), util.slugify)}`
-
-        node.children.unshift(util.alertHeaderNode(node.alert))
+        children = [util.alertHeaderNode(node.alert), ...children]
       }
 
-      return h('blockquote', props, output(node.children, state))
+      return h('blockquote', props, output(children, state))
     }
 
     case RuleType.breakLine:
@@ -131,9 +131,7 @@ function render(
         ? util.decodeEntityReferences(node.lang)
         : ''
       var codeProps: Record<string, unknown> = node.attrs
-        ? util.htmlAttrsToJSXProps(
-            util.withoutHandlerSource('code', node.attrs, options.overrides)
-          )
+        ? util.htmlAttrsToJSXProps(util.withoutHandlerSource(node.attrs))
         : {}
       codeProps.className = decodedLang
         ? `language-${decodedLang} lang-${decodedLang}`
@@ -195,6 +193,11 @@ function render(
         )
       }
 
+      const nodeAttrs = util.screenOverriddenSvgAttrs(
+        node.attrs,
+        node.tag,
+        options.overrides
+      )
       const rawOuter = htmlNode._rawOuter
       const isRawOuter = rawOuter !== undefined
       const rawSource = isRawOuter
@@ -220,19 +223,19 @@ function render(
           ) {
             var taProps = keyedJsxProps(
               state.key,
-              util.withoutHandlerSource(node.tag, node.attrs, options.overrides)
+              util.withoutHandlerSource(nodeAttrs)
             )
             taProps.defaultValue = util.verbatimText(tagLower, textContent)
             return h(tagLower, taProps)
           }
           if (/<[a-z][^>]{0,100}>/i.test(type1Body)) {
-            var t1Props = keyedJsxProps(state.key, node.attrs)
+            var t1Props = keyedJsxProps(state.key, nodeAttrs)
             t1Props.dangerouslySetInnerHTML = { __html: textContent }
             return hJsx(node.tag, t1Props)
           }
           return hJsx(
             node.tag,
-            keyedJsxProps(state.key, node.attrs),
+            keyedJsxProps(state.key, nodeAttrs),
             util.verbatimText(node.tag, textContent)
           )
         }
@@ -246,7 +249,7 @@ function render(
         ) {
           return hJsx(
             node.tag,
-            keyedJsxProps(state.key, node.attrs),
+            keyedJsxProps(state.key, nodeAttrs),
             output(htmlChildren, state)
           )
         }
@@ -256,32 +259,36 @@ function render(
           const innerHtml = util.tagfilterEnabled(options)
             ? util.applyTagFilterToText(rawSource)
             : rawSource
-          var vProps = keyedJsxProps(state.key, node.attrs)
+          var vProps = keyedJsxProps(state.key, nodeAttrs)
           vProps.dangerouslySetInnerHTML = { __html: innerHtml }
           return hJsx(node.tag, vProps)
         }
+        if (isRawOuter && hasChildren) {
+          return hJsx(
+            node.tag,
+            keyedJsxProps(state.key, nodeAttrs),
+            output(htmlChildren, state)
+          )
+        }
         const parseOptions = parse.toParseOptions({
+          evalUnserializableExpressions: options.evalUnserializableExpressions,
           overrides: options.overrides,
-          slugify: options.slugify,
           sanitizer: sanitize,
+          slugify: options.slugify,
           tagfilter: true,
         })
         const cleanedText = util.normalizeJsxReparseText(
           htmlNode._reparseSource || rawSource
         )
-        const selfTagRegex = new RegExp(
-          `^<${htmlNode.tag}(\\s[^>]*)?>(\\s*</${htmlNode.tag}>)?$`,
-          'i'
-        )
-        if (selfTagRegex.test(cleanedText)) {
+        if (util.isEmptySelfTag(cleanedText, htmlNode.tag)) {
           if (htmlNode.children && htmlNode.children.length > 0) {
             return hJsx(
               node.tag,
-              keyedJsxProps(state.key, node.attrs),
+              keyedJsxProps(state.key, nodeAttrs),
               output(htmlNode.children, state)
             )
           }
-          return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+          return hJsx(node.tag, keyedJsxProps(state.key, nodeAttrs))
         }
 
         const astNodes = parse.parseMarkdown(
@@ -295,16 +302,7 @@ function render(
         }
 
         const tagLowerCheck = (htmlNode.tag as string).toLowerCase()
-        const isFullOuterBlock = isRawOuter
-
-        if (isFullOuterBlock && hasChildren) {
-          return hJsx(
-            node.tag,
-            keyedJsxProps(state.key, node.attrs),
-            output(htmlChildren, state)
-          )
-        }
-        if (isFullOuterBlock) {
+        if (isRawOuter) {
           return output(astNodes.flatMap(util.processVerbatimNode), state)
         }
 
@@ -322,7 +320,7 @@ function render(
               children: [
                 hJsx(
                   node.tag,
-                  keyedJsxProps(state.key, node.attrs),
+                  keyedJsxProps(state.key, nodeAttrs),
                   output(beforeProcessed, state)
                 ),
                 output(afterProcessed, state),
@@ -334,16 +332,16 @@ function render(
 
         return hJsx(
           node.tag,
-          keyedJsxProps(state.key, node.attrs),
+          keyedJsxProps(state.key, nodeAttrs),
           output(astNodes.flatMap(util.processVerbatimNode), state)
         )
       }
       if (util.isVoidElement(node.tag)) {
-        return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+        return hJsx(node.tag, keyedJsxProps(state.key, nodeAttrs))
       }
       return hJsx(
         node.tag,
-        keyedJsxProps(state.key, node.attrs),
+        keyedJsxProps(state.key, nodeAttrs),
         node.children ? output(node.children, state) : ''
       )
     }
@@ -369,14 +367,25 @@ function render(
         )
       }
 
-      return hJsx(node.tag, keyedJsxProps(state.key, node.attrs))
+      return hJsx(
+        node.tag,
+        keyedJsxProps(
+          state.key,
+          util.screenOverriddenSvgAttrs(node.attrs, node.tag, options.overrides)
+        )
+      )
     }
 
     case RuleType.image: {
       const src =
         node.target === null
           ? null
-          : util.sanitizeAndEncodeUrlTarget(node.target, sanitize, 'img', 'src')
+          : util.sanitizeAndEncodeUrlTarget(
+              node.target,
+              sanitize,
+              util.svgSlotTag('img', options.overrides),
+              'src'
+            )
       return (
         <img
           key={state.key}
@@ -492,90 +501,6 @@ function render(
     default:
       return null
   }
-}
-
-const createRenderer = (
-  userRender: MarkdownToJSX.Options['renderRule'],
-  h: ElementFactory,
-  sanitize: (value: string, tag: string, attribute: string) => string | null,
-  slug: (input: string, defaultFn: (input: string) => string) => string,
-  refs: { [key: string]: { target: string; title: string | undefined } },
-  options: MarkdownToJSX.Options,
-  hJsx: ElementFactory
-) => {
-  var handleStackOverflow = (ast: MarkdownToJSX.ASTNode[]) =>
-    ast.map(node => ('text' in node ? node.text : ''))
-  var renderer = (
-    astInput: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
-    state: MarkdownToJSX.State = {}
-  ): React.ReactNode[] => {
-    var ast = Array.isArray(astInput) ? astInput : [astInput]
-    var depth = (state.renderDepth || 0) + 1
-    if (depth > $.MAX_RENDER_DEPTH) {
-      return handleStackOverflow(ast)
-    }
-    state.renderDepth = depth
-
-    var oldKey = state.key
-    var result: React.ReactNode[] = []
-    var lastWasString = false
-    var renderChildren = userRender
-      ? (
-          children: MarkdownToJSX.ASTNode | MarkdownToJSX.ASTNode[],
-          childState?: MarkdownToJSX.State
-        ) => renderer(children, childState || state)
-      : renderer
-    for (var i = 0; i < ast.length; i++) {
-      state.key = i
-      var nodeOut: React.ReactNode
-      if (userRender) {
-        var defaultRender = render.bind(
-          null,
-          ast[i],
-          renderer,
-          state,
-          h,
-          sanitize,
-          slug,
-          refs,
-          options,
-          hJsx
-        )
-        nodeOut = userRender(defaultRender, ast[i], renderChildren, state)
-      } else {
-        nodeOut = render(
-          ast[i],
-          renderer,
-          state,
-          h,
-          sanitize,
-          slug,
-          refs,
-          options,
-          hJsx
-        )
-      }
-      var isString = typeof nodeOut === 'string'
-      if (lastWasString && typeof nodeOut === 'string') {
-        var lastEntry = result.at(-1)
-        result[result.length - 1] =
-          (typeof lastEntry === 'string' ? lastEntry : '') + nodeOut
-      } else if (nodeOut != null) {
-        if (Array.isArray(nodeOut)) {
-          for (var j = 0; j < nodeOut.length; j++) {
-            result.push(nodeOut[j])
-          }
-        } else {
-          result.push(nodeOut)
-        }
-      }
-      lastWasString = isString
-    }
-    state.key = oldKey
-    state.renderDepth = depth - 1
-    return result
-  }
-  return renderer
 }
 
 const getTag = (
@@ -714,9 +639,7 @@ export function astToJSX(
     attrProps: Record<string, unknown> | null | undefined,
     ...children: React.ReactNode[]
   ): React.ReactNode {
-    var props =
-      attrProps &&
-      util.withoutHandlerSource(tag, attrProps, opts.overrides, getTag)
+    var props = attrProps && util.withoutHandlerSource(attrProps)
     if (props) {
       if (typeof props.children === 'string') {
         var attrText =
@@ -746,14 +669,10 @@ export function astToJSX(
           [key: string]: { target: string; title: string | undefined }
         })
 
-  const emitter = createRenderer(
-    opts.renderRule,
-    h,
-    sanitize,
-    slug,
-    refs,
-    opts,
-    hJsx
+  const emitter = util.createAstRenderer<React.ReactNode>(
+    (node, output, state) =>
+      render(node, output, state, h, sanitize, slug, refs, opts, hJsx),
+    opts.renderRule
   )
 
   const arr = emitter(ast, {
@@ -826,37 +745,28 @@ export function compiler(
   const opts = { ...(options || {}) }
   opts.overrides = opts.overrides || {}
 
-  const _slug = opts.slugify || util.slugify
-  const _sanitize = opts.sanitizer || util.sanitizer
-
-  function compile(input: string): React.ReactNode {
-    const inline =
-      opts.forceInline ||
-      !(opts.forceBlock || util.SHOULD_RENDER_AS_BLOCK_R.test(input))
-    const parseOptions = parse.toParseOptions(opts)
-
-    const processedInput = inline ? input : util.prepareBlockInput(input)
-
-    const astNodes = parse.parseMarkdown(
-      processedInput,
-      { inline, refs },
-      parseOptions
-    )
-
-    return astToJSX(astNodes, {
-      ...opts,
-      forceInline: inline,
-    })
-  }
-
-  if (process.env.NODE_ENV !== 'production') {
-    util.validateCompilerArgs(markdown, opts.overrides, 'ReactComponent')
-  }
-
+  const { inline, normalized } = util.prepareCompilerInput(
+    markdown,
+    opts,
+    'ReactComponent'
+  )
+  const parseOptions = parse.toParseOptions(opts)
   const refs: { [key: string]: { target: string; title: string | undefined } } =
     Object.create(null)
+  const processedInput = inline
+    ? normalized
+    : util.prepareBlockInput(normalized)
 
-  return compile(util.stripByteOrderMark(markdown))
+  const astNodes = parse.parseMarkdown(
+    processedInput,
+    { inline, refs },
+    parseOptions
+  )
+
+  return astToJSX(astNodes, {
+    ...opts,
+    forceInline: inline,
+  })
 }
 
 /**

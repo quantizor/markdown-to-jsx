@@ -58,6 +58,7 @@ Builds, servers, and the page:
 - Imports resolve through the package exports map into lib/, so the page tests the shipped artifacts and, through the `browser` condition, `entities.browser.ts`.
 - The page has no JSX and no framework Vite plugin, so the harness carries no transform config. `mountReact` (browser/src/react-mount.ts) imports bare `react` and `react-dom/client`, so the build chooses the runtime; browser/preact/main.ts reuses it, which exercises the React compiler's delegation to the host `createElement`.
 - `BROWSER_CASES` (browser/src/harness.ts) gives each case its own card and mount target, so a crashing case cannot take down its neighbors and a failure maps to a case id.
+- `OVERRIDE_SPREAD_MD` and `overrideOut` (browser/src/harness.ts) mount a dedicated `override-spread` card (`[data-override-out]`) per renderer whose registered `Card` component spreads its props onto an `img[data-spread="1"]`; `renderers.spec.ts` asserts that mixed-case, bare, and `attr:`-prefixed `on*` handler attributes are dropped before reaching the DOM and dispatching `click` leaves `globalThis.__pwned` undefined.
 - browser/src/harness.ts sets `data-vite-mode` from `import.meta.env.DEV`, and the spec asserts it per project before any case: a console-error listener alone cannot prove the development project loaded a DEV build.
 - Playwright starts all four servers through `webServer`; building is the caller's job. Each project pins `baseURL`, so a reused listener on another port cannot swap modes.
 - The title `preact renders every case to contract` routes the Preact test (`grep` on the `preact-*` projects, `grepInvert` elsewhere). Renaming it breaks the routing.
@@ -116,7 +117,7 @@ Measurement and comparison:
 
 ## Site demo workspace
 
-Purpose: the published demo page (site/), an editor and preview over a full-screen WebGPU lava lamp. Visual changes need consent (AGENTS.md, "Not applicable here").
+Purpose: the published demo page (site/), an editor and preview over a full-screen WebGPU lava lamp. Visual changes need consent (AGENTS.md, "Structural invariants").
 
 - site/lava-lamp-shader.ts holds the WGSL apart from the React component, since the shader is what makes the scene expensive. `generateShaderCode` returns one module with entry points `simulate` (compute: particle physics), `vs_main`, and `fs_main` (fullscreen raymarch of the blended distance field). The WGSL string carries its own comments, which are string content.
 - `generateParticleLoad` copies particles into a `var<private>` array once per pixel: the particle buffer is `read_write` (the compute stage writes it), and a writable storage buffer may alias, so the compiler cannot hoist loads out of `map()`.

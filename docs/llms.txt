@@ -193,7 +193,7 @@ Common one-liners, all through the same mechanism:
 
 There is no built-in tag allow-list option. Build one by unwrapping (`({ children }) => children`) or dropping (`() => null`) each tag you want gone, or set `disableParsingRawHTML: true` to render every raw HTML tag as literal text.
 
-Override keys match the source tag's exact case: `<MyThing />` needs the key `MyThing`, and a `mything` key will not fire.
+A tag that starts with an uppercase letter finds its override key ignoring case (`<CARD>` matches `Card`, `<MyThing />` matches `mything`), while a lowercase tag only matches its exact lowercase key (`<card>` never matches `Card`).
 
 ## renderRule
 
@@ -322,13 +322,13 @@ Node shapes worth knowing:
 - `gfmTask` `{ completed }`, `footnoteReference` `{ target, text }`, `frontmatter` `{ text }`
 - `breakLine`, `breakThematic`, `ref`, `footnote`
 
-JSX props on a capitalized tag listed in `overrides` are parsed for you: arrays and objects through `JSON.parse` (`data={[1, 2]}` arrives as an array), booleans as booleans, and functions or free variables kept as strings. Every other tag, an override on a lowercase tag included, gets its attributes as written text (`data={[1, 2]}` arrives as `"{[1, 2]}"`).
+JSX props on a capitalized tag listed in `overrides` are parsed for you: arrays and objects through `JSON.parse` (`data={[1, 2]}` arrives as an array), booleans as booleans, non-function `on*` event handler attributes (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) kept on the AST for `parser()` / `renderRule` and dropped before rendering unless `evalUnserializableExpressions: true` evaluates them to real functions, and non-`on*` functions or free variables kept as strings. Every other tag, an override on a lowercase tag included, gets its attributes as written text (`data={[1, 2]}` arrives as `"{[1, 2]}"`).
 
 ## Security
 
-Raw HTML is sanitized in every renderer, always, independent of `options.sanitizer`. Stripped before render: every `on*` inline handler (a `{…}` handler on a capitalized tag in `overrides` reaches the component as a string prop in React, React Native, and Solid, and is dropped from HTML and markdown output, from an override that renders an element, and from Vue, which passes undeclared props to the root element; on a lowercase or hyphenated tag in `overrides` a handler stays in the parsed node's `attrs` as written text for `renderRule`, and no output renders it), `javascript:`/`vbscript:`/non-image `data:` URLs in `href`, `src`, `action`, `formaction`, `poster`, `cite`, `background`, `data`, `longdesc`, and `xlink:href` or `xlinkHref` (including entity-obfuscated variants), a `<meta>` refresh `content` whose URL uses one of those schemes (`0;url=javascript:…`), `srcdoc` on any tag, a `style` that loads one of those schemes or uses `expression()`, `-moz-binding`, or `behavior` (CSS comments and escapes are decoded first), the framework-only attributes `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, `ref`, and `children` (on a tag in `overrides`, it becomes the element's text content), and any of these behind a Solid `attr:`, `prop:`, or `bool:` prefix. Dangerous tag names are escaped separately by `tagfilter`.
+Raw HTML is sanitized in every renderer, always, independent of `options.sanitizer`. Stripped before render: every `on*` inline handler (non-function `on*` attributes on a tag in `overrides`, including brace expressions and bare boolean props, stay in the parsed node's `attrs` for `renderRule` and `parser()` and are dropped before rendering in every compiler; only real functions produced under opt-in `evalUnserializableExpressions: true` reach the component), `javascript:`/`vbscript:`/non-image `data:` URLs in `href`, `src`, `action`, `formaction`, `poster`, `cite`, `background`, `data`, `longdesc`, and `xlink:href` or `xlinkHref` (including entity-obfuscated variants), a `<meta>` refresh `content` whose URL uses one of those schemes (`0;url=javascript:…`), `srcdoc` on any tag, a `style` string, object, or array prop that loads one of those schemes or uses `expression()`, `-moz-binding`, or `behavior` (CSS comments and escapes are decoded first), the framework-only attributes `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, `ref`, and `children` (on a tag in `overrides`, it becomes the element's text content), and any of these behind a Solid `attr:`, `prop:`, or `bool:` prefix. Dangerous tag names are escaped separately by `tagfilter`.
 
-An SVG data URL (`data:image/svg+xml`) is kept only as an image source (`img` `src`/`srcset`, `source` `src`/`srcset`, `video` `poster`, `input` `src`, `image` `src`/`srcset`/`href`/`xlink:href`) and dropped from links, `<meta>` refresh URLs, frames, objects, and every other URL attribute, since a browser runs its script when it opens one as a page. The exported `sanitizer(url, tag, attribute)` applies that rule when given the tag and attribute; `sanitizer(url)` alone keeps it.
+An SVG data URL (`data:image/svg+xml`) is kept only as an image source (`img` `src`/`srcset`, `source` `src`/`srcset`, `video` `poster`, `input` `src`, `image` `src`/`srcset`/`href`/`xlink:href`) and dropped from links, `<meta>` refresh URLs, frames, objects, component-overridden or renamed tags (such as `<Image href="data:image/svg+xml,...">`), and every other URL attribute, since a browser runs its script when it opens one as a page. The exported `sanitizer(url, tag, attribute)` applies that rule when given the tag and attribute; `sanitizer(url)` alone keeps it.
 
 ## Gotchas
 
@@ -346,9 +346,9 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 
 **Leading whitespace in an HTML block is trimmed** relative to the first line's indentation, so the block does not collide with indented-code syntax.
 
-**Override keys are case-sensitive** and match the tag as written in the source.
+**Lowercase tags match only lowercase override keys.** A tag starting with an uppercase letter finds its override key ignoring case (`<CARD>` finds `Card`), while a lowercase tag (`<card>`) never finds `Card`.
 
-**Function props arrive as strings.** `onClick={() => …}` reaches your component as the text `"() => …"`, by design.
+**Event handler props are dropped before rendering.** Non-function `on*` event handler props (brace expressions, strings, and bare booleans, including `attr:on*`, `bool:on*`, and `prop:on*`) stay on the parsed node for `renderRule` and `parser()` and are dropped before rendering in every compiler unless opt-in `evalUnserializableExpressions: true` evaluates them to real functions. Non-`on*` unserializable expressions (including non-handler functions like `renderRow={() => ...}` and variables like `value={someVar}`) still arrive as strings.
 
 ## Do
 
@@ -366,8 +366,6 @@ compiler('a\\\nb') // "<p>a<br />\nb</p>", trailing backslash
 - Don't enable `evalUnserializableExpressions` on content you did not write. It runs `eval()` on JSX prop expressions. For untrusted input, look up handlers by name in `renderRule` instead.
 - Don't disable `tagfilter` for user-generated content; it is the guard that escapes `<script>` and the other filtered tags while keeping their source visible as inert text.
 - Don't reach for `dangerouslySetInnerHTML`. Raw HTML in the source already becomes real elements.
-- Don't call `compiler(..., { ast: true })`. That option is gone in v9; use `parser()`.
-- Don't pass `namedCodesToUnicode`. Removed in v9; the full HTML entity table is built in.
 
 ## v9 notes
 

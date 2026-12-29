@@ -245,6 +245,10 @@ const shapes: Array<{
     name: 'screen-brace-quote-tags',
   },
   {
+    make: n => `<div>\n<i ${'a={> <i d=} '.repeat(n)}0=1>\n</div>`,
+    name: 'html-short-brace-attrs-failing',
+  },
+  {
     make: n => `x ${'<a b={ c="}>"</a>'.repeat(n)}`,
     name: 'screen-brace-quote-chain',
   },
@@ -412,6 +416,11 @@ const shapes: Array<{
   },
   {
     compile: true,
+    make: n => `<div>\n${'<script>\n<!-- -->\n'.repeat(n)}</script>`,
+    name: 'markdown-script-comment-repeat',
+  },
+  {
+    compile: true,
     make: n => `<div>\n\n${'<?\n'.repeat(n)}</div>`,
     name: 'markdown-raw-openers-past-blank-line',
   },
@@ -515,6 +524,70 @@ const shapes: Array<{
     compile: true,
     make: n => `a[^1]\n\n[^1]: ${'<b>y</b> '.repeat(n)}`,
     name: 'markdown-footnote-html',
+  },
+  {
+    make: n => `<div>\n${'<textarea 0=1 onclick=1>'.repeat(n)}`,
+    name: 'raw-text-unsafe-textarea-unclosed',
+  },
+  {
+    make: n => `<div>\n${'<textarea 0=1 onclick=1></textareaX>'.repeat(n)}`,
+    name: 'raw-text-unsafe-textarea-fake-closer',
+  },
+  {
+    make: n => `<div>\n${'<script 0=1 onclick=1><!--<script>'.repeat(n)}`,
+    name: 'raw-text-unsafe-script-escaped',
+  },
+  {
+    make: n => `<div>\n${'<svg 0=1 onclick=1>'.repeat(n)}`,
+    name: 'raw-text-unsafe-svg-unclosed',
+  },
+  {
+    make: n =>
+      `<div>\n<title title="<img onerror=1>">\n</div>\n\n${'a\n\n'.repeat(n)}`,
+    name: 'raw-text-unclosed-cross-block-paras',
+  },
+  {
+    compile: true,
+    make: n => `<div>\n${'<textarea>\n'.repeat(n)}`,
+    name: 'markdown-unended-raw-text-openers',
+  },
+  {
+    compile: true,
+    make: n => `<div>\n${'<textarea>\n'.repeat(n)}</textarea>`,
+    name: 'markdown-unended-raw-text-openers-closed',
+  },
+  {
+    compile: true,
+    make: n => `<div>\n${'<textarea></textarea >\n'.repeat(n)}`,
+    name: 'markdown-unended-raw-text-space-closer',
+  },
+  {
+    compile: true,
+    make: n => `<div>\n&lt;x${'<?x>'.repeat(n)}?>\n</div>`,
+    name: 'markdown-midline-instruction-repeat',
+  },
+  {
+    make: n => '<a x={'.repeat(n),
+    name: 'html-unclosed-brace-attrs',
+  },
+  {
+    make: n => `${'<a x={'.repeat(n)}}`,
+    name: 'html-unclosed-brace-trailing-close',
+  },
+  {
+    make: n => `${'<a x={ '.repeat(n)}${'} 0=1>'.repeat(n)}`,
+    name: 'html-balanced-brace-failing-outer',
+  },
+  {
+    compile: true,
+    make: n =>
+      `${'<span>x\n'.repeat(n)}<base <img\rsrc=x\ronerror=alert(1)>\`<style>\`<script></textarea></script\u000b>\n`,
+    name: 'markdown-raw-scanner-many-inline-tags',
+  },
+  {
+    compile: true,
+    make: n => `${'<![CDATA[>\n'.repeat(n)}<script>alert(1)</script>`,
+    name: 'markdown-raw-scanner-unclosed-cdata',
   },
 ]
 

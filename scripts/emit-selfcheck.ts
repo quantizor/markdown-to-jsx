@@ -41,7 +41,7 @@ if (save) {
 } else {
   const golden = JSON.parse(fs.readFileSync(goldenPath, 'utf8'))
   let ok = true
-  for (const key of Object.keys(out)) {
+  for (const key of new Set([...Object.keys(golden), ...Object.keys(out)])) {
     if (golden[key] !== out[key]) {
       ok = false
       console.log(
@@ -50,7 +50,7 @@ if (save) {
         'golden',
         golden[key]?.length ?? 'missing',
         'now',
-        out[key].length
+        out[key]?.length ?? 'missing'
       )
     }
   }

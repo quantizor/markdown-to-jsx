@@ -500,13 +500,26 @@ describe('html compiler', () => {
       const result = compiler('Content', {
         wrapper: 'div',
         wrapperProps: {
-          onclick: "javascript:alert('xss')",
+          hidden: false,
           href: 'javascript:alert("xss")',
+          inert: true,
+          onclick: 'alert(1)',
         },
         forceWrapper: true,
       })
-      expect(result).not.toContain('onclick')
-      expect(result).not.toContain('javascript:')
+      expect(result).toBe('<div inert>Content</div>')
+    })
+
+    it('does not mutate caller-supplied refs in astToHTML', () => {
+      const refs: Record<
+        string,
+        { target: string; title: string | undefined }
+      > = Object.create(null)
+      refs.existing = { target: 'https://example.com', title: undefined }
+      const nodes = parser('[added]: https://added.example\n\n[added]')
+      const result = astToHTML(nodes, { refs })
+      expect(result).toBe('<p><a href="https://added.example">added</a></p>')
+      expect(Object.keys(refs)).toEqual(['existing'])
     })
 
     it('works with empty wrapperProps', () => {
@@ -3317,7 +3330,7 @@ describe('a closer search with a Type 1 tag ahead', () => {
     ],
     [
       '<Foo>\nx\n\n<Bar a="</Foo><style>">\ny\n\nz',
-      '<div><Foo><p>x</p><p>&lt;Bar a=&quot;</p></Foo>&lt;style>">\ny\n\nz</div>',
+      '<div><Foo><p>x</p><p>&lt;Bar a=&quot;</p></Foo><p>&lt;style&gt;&quot;&gt;\ny</p><p>z</p></div>',
     ],
     [
       '<div>\nx\n\ny</div <pre>\nz',
@@ -3843,10 +3856,7 @@ describe('markup a browser reads differently from the parser', () => {
       '- <pre>x</style><\n  img src=x onerror=alert(1)//',
       '<ul><li><pre>x&lt;/style>&lt;img src=x onerror=alert(1)//</li></ul>',
     ],
-    [
-      '</div <img/onerror=alert(1)// src=x>',
-      '<p>&lt;/div &lt;img/onerror=alert(1)// src=x&gt;</p>',
-    ],
+    ['</div <img/onerror=alert(1)// src=x>', '</div>'],
     ['- <pre>x</pre> 1 < 2', '<ul><li><pre>x</pre> 1 < 2</li></ul>'],
     ['<div>\n<b onclick=alert(1)', '<div>&lt;b onclick=alert(1)'],
     [
@@ -4162,15 +4172,15 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '<p>&lt;a title=&quot;?&gt;<!--[^1]: ![a](javascript:alert(1))\n</div\n--></p>',
+      '<div><p>&lt;a title=&quot;?&gt;&lt;!--[^1]: <img src="" alt="a" /></p></div></div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
-      '<ol><li></div><pre><code>innerHTML=&quot;x&lt;img src=x onerror=alert(1)&gt;&quot;</code></pre></li></ol>',
+      '<ol><li></div>    innerHTML="x<img src=x>"</li></ol>',
     ],
     [
       '- </div x={a ><img src=x onerror=alert(1)>}>    <b onclick=alert(1)>b</b>',
-      '<ul><li></div><pre><code>&lt;b onclick=alert(1)&gt;b&lt;/b&gt;</code></pre></li></ul>',
+      '<ul><li></div>    <b >b</b></li></ul>',
     ],
     [
       '<div x={a><a title="</textarea>[^1]: ![a](javascript:alert(1))\nprop:innerHTML="x<img src=x onerror=alert(1)>"](onclick={alert(1)}',
@@ -4751,5 +4761,85 @@ describe('frontmatter above a reference definition', () => {
     expect(
       compiler('---\ntitle: Draft\n---', { preserveFrontmatter: true })
     ).toBe('<pre>---\ntitle: Draft\n---</pre>')
+  })
+})
+
+describe('raw-mode container neutralization with tagfilter off', () => {
+  it.each([
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n<script>window.__pwned=1</script>',
+      '<div><div>&lt;title title="&lt;img onerror=1>">\n<p>&lt;script&gt;window.__pwned=1&lt;/script&gt;</p></div>',
+    ],
+    [
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>',
+      '<div><blockquote><div>&lt;title title="&lt;img onerror=1>">\n&lt;/div>\n</blockquote><p>&lt;script&gt;window.__pwned=1&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<script type="application/json" title="<img onerror=1>"><!--<script></script><script>window.__pwned=1</script>--></script>',
+      '<script type="application/json"><!--<script></script><script>window.__pwned=1</script>--></script>',
+    ],
+    [
+      '<div>\n</div title="><script>window.__pwned=1</script>">',
+      '<div>\n</div>',
+    ],
+    [
+      '<title>\n\n<script>window.__pwned=1</script>',
+      '<div><title><script>window.__pwned=1</script></div>',
+    ],
+    [
+      '<xmp>\n\n<script>window.__pwned=1</script>',
+      '<div><xmp><script>window.__pwned=1</script></div>',
+    ],
+    [
+      '<iframe>\n\n<script>window.__pwned=1</script>',
+      '<div><iframe><script>window.__pwned=1</script></div>',
+    ],
+    [
+      '<base attr:onerror={alert(1)}<pre><iframe <STYLE>',
+      '&lt;base attr:onerror={alert(1)}&lt;pre>&lt;iframe &lt;STYLE>',
+    ],
+    [
+      '<a title="<script>hello</script>">ok</a>',
+      '<p><a title="<script>hello</script>">ok</a></p>',
+    ],
+    [
+      "<div>\n<a title='x\n\n<style>body{}</style>",
+      "<div><div>&lt;a title='x\n<p>&lt;style&gt;body{}&lt;/style&gt;</p></div>",
+    ],
+    [
+      '<div>\n<a title="x\n\n<script>alert(1)</script>',
+      '<div><div>&lt;a title="x\n<p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\n<div>\n</textarea \n\n<script>alert(1)</script>',
+      '<div><div>x\n<textarea>\n<div></textarea \n<script>alert(1)</script></div>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
+      '<div><div>&lt;title title="&lt;img onerror=1>">\n<p>&lt;/title a=&quot;</p><p>&lt;script&gt;alert(1)&lt;/script&gt;&quot;</p></div>',
+    ],
+    [
+      '`<style>`<a title="--!>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<p><code>&lt;style&gt;</code>&lt;a title=&quot;--!&gt;content={&quot;0;url=javascript:alert(1)&quot;\f}&lt;style>&lt;script>alert(1)</script></p>',
+    ],
+    [
+      'a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<div><p>a &lt;script 0=1&gt;x</script></p><section>&lt;svg title="&lt;img onerror=1>">\n<p>&lt;![CDATA[&gt;&lt;script&gt;alert(1)&lt;/script&gt;]]&gt;&lt;/div x={a &gt;&lt;img src=x onerror=alert(1)&gt;}&gt;&lt;textarea 0=1&gt;</pre></p>&lt;script>alert(1)</script></div>',
+    ],
+    [
+      '> <div>\n>\n> a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<div><blockquote><div><p>a &lt;script 0=1&gt;x</script></p></blockquote><section>&lt;svg title="&lt;img onerror=1>">\n<p>&lt;![CDATA[&gt;&lt;script&gt;alert(1)&lt;/script&gt;]]&gt;&lt;/div x={a &gt;&lt;img src=x onerror=alert(1)&gt;}&gt;&lt;textarea 0=1&gt;</pre></p>&lt;script>alert(1)</script></div>',
+    ],
+  ])('renders %j safely with tagfilter off', (input, expected) => {
+    expect(compiler(input, { tagfilter: false })).toBe(expected)
+  })
+
+  it('drops evaluated function handler props inside verbatim HTML blocks', () => {
+    expect(
+      compiler('<div>\n<Btn onClick={() => 1}>x</Btn>\n</div>', {
+        evalUnserializableExpressions: true,
+        overrides: { Btn: { props: {} } },
+      })
+    ).toBe('<div><Btn >x</Btn>\n</div>')
   })
 })

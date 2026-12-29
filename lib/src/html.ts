@@ -129,7 +129,7 @@ function _selfClosingWithChildren(
   ctx: _Ctx
 ): string {
   var text = util.childrenAttrContent(attrs.children, null)
-  var open = node._rawOpen
+  var open = attrs === node.attrs ? node._rawOpen : undefined
   if (open && text === undefined) {
     return ctx.tagfilter ? util.applyTagFilterToText(open) : open
   }
@@ -142,16 +142,11 @@ function _selfClosingWithChildren(
     if (ctx.tagfilter) {
       raw = util.applyTagFilterToText(raw)
     }
-    attrsStr =
-      (raw.length > 0 && raw.charCodeAt(0) > $.CHAR_SPACE ? ' ' : '') +
-      raw +
-      formatAttributes(overrideProps)
+    attrsStr = util.prefixRawAttrs(raw) + formatAttributes(overrideProps)
   } else {
     attrsStr = formatAttributes(
       _mergeAttrs(
-        _withoutChildren(
-          util.withoutHandlerSource(defaultTag, attrs, ctx.overrides)
-        ),
+        _withoutChildren(util.withoutHandlerSource(attrs)),
         overrideProps
       )
     )
@@ -391,7 +386,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
 
     case RuleType.codeBlock: {
       var codeAttrs: Record<string, unknown> =
-        util.withoutHandlerSource('code', node.attrs, ctx.overrides) || {}
+        util.withoutHandlerSource(node.attrs) || {}
       if (node.lang) {
         codeAttrs = { ...codeAttrs }
         var decodedLang = util.decodeEntityReferences(node.lang)
@@ -461,17 +456,21 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       var overrideProps = ctx.hasOverrides
         ? util.getOverrideProps(defaultTag, ctx.overrides)
         : _emptyObj
+      var screenedAttrs = ctx.hasOverrides
+        ? util.screenOverriddenSvgAttrs(
+            htmlNode.attrs,
+            defaultTag,
+            ctx.overrides
+          )
+        : htmlNode.attrs
       var attrsStr: string
-      if (htmlNode._rawAttrs === undefined) {
+      if (
+        htmlNode._rawAttrs === undefined ||
+        screenedAttrs !== htmlNode.attrs
+      ) {
         attrsStr = formatAttributes(
           _mergeAttrs(
-            _withoutChildren(
-              util.withoutHandlerSource(
-                defaultTag,
-                htmlNode.attrs,
-                ctx.overrides
-              )
-            ),
+            _withoutChildren(util.withoutHandlerSource(screenedAttrs)),
             overrideProps
           )
         )
@@ -479,12 +478,8 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         var rawAttrsValue = ctx.tagfilter
           ? util.applyTagFilterToText(htmlNode._rawAttrs)
           : htmlNode._rawAttrs
-        var needsLeadingSpace =
-          rawAttrsValue.length > 0 && rawAttrsValue.charCodeAt(0) > $.CHAR_SPACE
         attrsStr =
-          (needsLeadingSpace ? ' ' : '') +
-          rawAttrsValue +
-          formatAttributes(overrideProps)
+          util.prefixRawAttrs(rawAttrsValue) + formatAttributes(overrideProps)
       }
       if (
         ctx.tagfilter &&
@@ -655,10 +650,20 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
       if (scNode._isClosingTag) {
         return scNode._rawClose || `</${scTag}>`
       }
-      if (scNode.attrs !== undefined && scNode.attrs.children !== undefined) {
+      var scScreenedAttrs = ctx.hasOverrides
+        ? util.screenOverriddenSvgAttrs(
+            scNode.attrs,
+            scDefaultTag,
+            ctx.overrides
+          )
+        : scNode.attrs
+      if (
+        scScreenedAttrs !== undefined &&
+        scScreenedAttrs.children !== undefined
+      ) {
         return _selfClosingWithChildren(
           scNode,
-          scNode.attrs,
+          scScreenedAttrs,
           scDefaultTag,
           scTag,
           ctx
@@ -668,7 +673,11 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         ctx.tagfilter &&
         util.shouldFilterTag(scDefaultTag) &&
         util.isRenamedTag(scDefaultTag, scTag)
-      if (scNode._rawOpen && !isRenamedFilteredTag) {
+      if (
+        scNode._rawOpen &&
+        !isRenamedFilteredTag &&
+        scScreenedAttrs === scNode.attrs
+      ) {
         return ctx.tagfilter
           ? util.applyTagFilterToText(scNode._rawOpen)
           : scNode._rawOpen
@@ -677,7 +686,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         ? util.getOverrideProps(scDefaultTag, ctx.overrides)
         : _emptyObj
       var scMergedAttrs = _mergeAttrs(
-        util.withoutHandlerSource(scDefaultTag, scNode.attrs, ctx.overrides),
+        util.withoutHandlerSource(scScreenedAttrs),
         scOverrideProps
       )
       var scAttrsStr = formatAttributes(scMergedAttrs)
@@ -695,7 +704,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         util.sanitizeAndEncodeUrlTarget(
           node.target || '',
           ctx.sanitize,
-          'img',
+          util.svgSlotTag('img', ctx.overrides),
           'src'
         ) || ''
       var imgAttrs: Record<string, unknown> = {
@@ -780,30 +789,10 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         }
         rows += '</tr>'
       }
-      if (ctx.hasOverrides) {
-        var tblTag = util.getTag('table', ctx.overrides)
-        var tblAttrStr = formatAttributes(
-          util.getOverrideProps('table', ctx.overrides)
-        )
-        return (
-          '<' +
-          tblTag +
-          tblAttrStr +
-          '><thead><tr>' +
-          header +
-          '</tr></thead>' +
-          (rows ? `<tbody>${rows}</tbody>` : '') +
-          '</' +
-          tblTag +
-          '>'
-        )
-      }
-      return (
-        '<table><thead><tr>' +
-        header +
-        '</tr></thead>' +
-        (rows ? `<tbody>${rows}</tbody>` : '') +
-        '</table>'
+      return _renderTag(
+        'table',
+        `<thead><tr>${header}</tr></thead>${rows ? `<tbody>${rows}</tbody>` : ''}`,
+        ctx
       )
     }
 
@@ -876,12 +865,7 @@ function _renderNode(node: MarkdownToJSX.ASTNode, ctx: _Ctx): string {
         }
       }
 
-      if (!ctx.hasOverrides) {
-        return `<p>${children}</p>`
-      }
-      var attrsStr = formatAttributes(util.getOverrideProps('p', ctx.overrides))
-      var tag = util.getTag('p', ctx.overrides)
-      return `<${tag}${attrsStr}>${children}</${tag}>`
+      return _renderTag('p', children, ctx)
     }
 
     default:
@@ -902,7 +886,10 @@ export function astToHTML(
 ): string {
   var sanitize = options.sanitizer || util.sanitizer
   var slug = options.slugify || util.slugify
-  var refs = options.refs || Object.create(null)
+  var refs: { [key: string]: { target: string; title: string | undefined } } =
+    options.refs
+      ? Object.assign(Object.create(null), options.refs)
+      : Object.create(null)
   var overrides = options.overrides || {}
 
   var refsFromAst: {
@@ -962,16 +949,18 @@ export function astToHTML(
   }
 
   var footnoteFooter = ''
+  var parseOpts: parse.ParseOptions | undefined
   for (var key in refs) {
     if (key.charCodeAt(0) === $.CHAR_CARET) {
       if (!footnoteFooter) {
         footnoteFooter = '<footer>'
+        parseOpts = parse.toParseOptions(options)
       }
       var id = key.slice(1)
       var parsed = parse.parseMarkdown(
         refs[key].target,
         { inline: true, refs },
-        parse.toParseOptions(options)
+        parseOpts as parse.ParseOptions
       )
       var filtered: MarkdownToJSX.ASTNode[] = []
       for (var pi = 0; pi < parsed.length; pi++) {
@@ -999,77 +988,97 @@ export function astToHTML(
     footnoteFooter += '</footer>'
   }
 
+  var result: string
   if (options.wrapper === null) {
-    return content + footnoteFooter
-  }
+    result = content + footnoteFooter
+  } else {
+    var hasMultipleChildren = nonRefCollectionNodes.length > 1
+    var hasExplicitWrapper = options.wrapper != null
+    var wrapperWasExplicit =
+      hasExplicitWrapper && typeof options.wrapper === 'string'
+    var shouldWrap =
+      options.forceWrapper ||
+      (options.forceInline && hasExplicitWrapper) ||
+      (hasMultipleChildren && hasExplicitWrapper)
 
-  var hasMultipleChildren = nonRefCollectionNodes.length > 1
-  var hasExplicitWrapper = options.wrapper != null
-  var wrapperWasExplicit =
-    hasExplicitWrapper && typeof options.wrapper === 'string'
-  var shouldWrap =
-    options.forceWrapper ||
-    (options.forceInline && hasExplicitWrapper) ||
-    (hasMultipleChildren && hasExplicitWrapper)
-
-  if (!shouldWrap) {
-    return content + footnoteFooter
-  }
-
-  var contentToWrap = content
-  var onlyNode = nonRefCollectionNodes[0]
-  if (
-    (options.forceInline ||
-      (options.forceWrapper &&
-        wrapperWasExplicit &&
-        !options.wrapperWasAutoSet)) &&
-    nonRefCollectionNodes.length === 1 &&
-    onlyNode.type === RuleType.paragraph
-  ) {
-    var paragraphNode = onlyNode
-    if (paragraphNode.children) {
-      var inlineCtx: _Ctx = {
-        ...ctx,
-        refs: Object.create(null),
-        forceInline: true,
-      }
-      contentToWrap = _renderChildren(paragraphNode.children, inlineCtx)
-    }
-  }
-
-  var wrapperTag =
-    typeof options.wrapper === 'string'
-      ? options.wrapper
-      : options.forceInline
-        ? 'span'
-        : 'div'
-
-  var wrapperAttrs = ''
-  if (options.wrapperProps) {
-    var sanitizedProps: Record<string, string> = {}
-    for (var wpKey in options.wrapperProps) {
-      var wpValue = options.wrapperProps[wpKey]
-      if (wpValue != null) {
-        var sanitized = sanitize(String(wpValue), wrapperTag, wpKey)
-        if (sanitized != null) {
-          sanitizedProps[wpKey] = sanitized
+    if (shouldWrap) {
+      var contentToWrap = content
+      var onlyNode = nonRefCollectionNodes[0]
+      if (
+        (options.forceInline ||
+          (options.forceWrapper &&
+            wrapperWasExplicit &&
+            !options.wrapperWasAutoSet)) &&
+        nonRefCollectionNodes.length === 1 &&
+        onlyNode.type === RuleType.paragraph
+      ) {
+        var paragraphNode = onlyNode
+        if (paragraphNode.children) {
+          var inlineCtx: _Ctx = {
+            ...ctx,
+            refs: Object.create(null),
+            forceInline: true,
+          }
+          contentToWrap = _renderChildren(paragraphNode.children, inlineCtx)
         }
       }
+
+      var wrapperTag =
+        typeof options.wrapper === 'string'
+          ? options.wrapper
+          : options.forceInline
+            ? 'span'
+            : 'div'
+
+      var wrapperAttrs = ''
+      if (options.wrapperProps) {
+        var safeWrapperProps = util.withoutHandlerSource(options.wrapperProps)
+        var sanitizedProps: Record<string, unknown> = {}
+        for (var wpKey in safeWrapperProps) {
+          var wpValue = safeWrapperProps[wpKey]
+          if (typeof wpValue === 'string') {
+            var sanitized = sanitize(wpValue, wrapperTag, wpKey)
+            if (sanitized != null) {
+              sanitizedProps[wpKey] = sanitized
+            }
+          } else if (wpValue != null) {
+            sanitizedProps[wpKey] = wpValue
+          }
+        }
+        wrapperAttrs = formatAttributes(sanitizedProps)
+      }
+
+      result =
+        '<' +
+        wrapperTag +
+        wrapperAttrs +
+        '>' +
+        contentToWrap +
+        footnoteFooter +
+        '</' +
+        wrapperTag +
+        '>'
+    } else {
+      result = content + footnoteFooter
     }
-    wrapperAttrs = formatAttributes(sanitizedProps)
   }
 
-  return (
-    '<' +
-    wrapperTag +
-    wrapperAttrs +
-    '>' +
-    contentToWrap +
-    footnoteFooter +
-    '</' +
-    wrapperTag +
-    '>'
-  )
+  if (!ctx.tagfilter) {
+    var allowedMask = parse.getSourceLiveRawMask(nodes)
+    if (allowedMask !== undefined && allowedMask !== 0x7f_ff) {
+      var firstEsc = result.indexOf('&lt;')
+      if (firstEsc !== -1) {
+        result = parse.neutralizeEscalatedRawTags(
+          result,
+          allowedMask,
+          false,
+          firstEsc
+        )
+      }
+    }
+  }
+
+  return result
 }
 
 /**

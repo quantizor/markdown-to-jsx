@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { LANGUAGES, SUPPORTED_LANGUAGES } from '../lib/src/i18n/languages.ts'
 import { UI_STRINGS } from '../lib/src/i18n/ui-strings.ts'
 import Markdown, { type MarkdownToJSX, RuleType } from '../lib/src/react.tsx'
-import { type Preset, presets } from './presets.ts'
+import { loadLocalizedMarkdown, type Preset, presets } from './presets.ts'
 
 const LavaLamp = React.lazy(() =>
   import('./lava-lamp.tsx').then(m => ({ default: m.LavaLamp }))
@@ -410,27 +410,9 @@ function TryItLive() {
 
   React.useEffect(() => {
     const loadI18nFiles = async () => {
-      try {
-        const module = await import(
-          `../lib/src/i18n/${lang}/default-template.md?raw`
-        )
-        setMarkdown(module.default)
-      } catch {
-        const module = await import(
-          '../lib/src/i18n/en/default-template.md?raw'
-        )
-        setMarkdown(module.default)
-      }
-
-      try {
-        const module = await import(`../lib/src/i18n/${lang}/README.md?raw`)
-        setReadmeContent(module.default)
-        dispatchStreaming({ type: 'RESET' })
-      } catch {
-        const module = await import('../lib/src/i18n/en/README.md?raw')
-        setReadmeContent(module.default)
-        dispatchStreaming({ type: 'RESET' })
-      }
+      setMarkdown(await loadLocalizedMarkdown(lang, 'default-template.md'))
+      setReadmeContent(await loadLocalizedMarkdown(lang, 'README.md'))
+      dispatchStreaming({ type: 'RESET' })
     }
     loadI18nFiles()
   }, [lang])

@@ -1,11 +1,13 @@
 /** @jsxImportSource solid-js */
 
 import { afterEach, describe, expect, it, mock } from 'bun:test'
-import { createSignal, type JSX } from 'solid-js'
+import { createRoot, createSignal, type JSX } from 'solid-js'
 import { $ } from './constants.ts'
 import {
   astToJSX,
   compiler,
+  Markdown,
+  MarkdownProvider,
   parser,
   RuleType,
   type SolidOptions,
@@ -3560,7 +3562,7 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '<p>&lt;a title="?&gt;</p>',
+      '<div><p>&lt;a title="?&gt;&lt;!--[^1]: <img></img></p><div></div></div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
@@ -3568,11 +3570,11 @@ describe('markup a browser reads differently from the parser', () => {
     ],
     [
       '- </div x={a ><img src=x onerror=alert(1)>}>    <b onclick=alert(1)>b</b>',
-      '<ul><li><div></div><pre><code>&lt;b onclick=alert(1)&gt;b&lt;/b&gt;</code></pre></li></ul>',
+      '<ul><li><div><b>b</b></div></li></ul>',
     ],
     [
       '<div x={a><a title="</textarea>[^1]: ![a](javascript:alert(1))\nprop:innerHTML="x<img src=x onerror=alert(1)>"](onclick={alert(1)}',
-      '<div></div>',
+      '<div>&lt;a title="&lt;/textarea&gt;[^1]: <img></img> prop:innerHTML="x&lt;img src=x onerror=alert(1)&gt;"](onclick={alert(1)}</div>',
     ],
     [
       '![<!---></span ](javascript:alert(1))>![a"--><img src=x onerror=alert(1)>](/x)',
@@ -3656,6 +3658,18 @@ describe('markup a browser reads differently from the parser', () => {
     [
       '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
       '<p>foo ?&gt;- <span>&lt;script&gt;f&lt;/script&gt;</span><img></img> onclick=alert(1)</p>',
+    ],
+    [
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>',
+      '<div><blockquote><div>&lt;title title="&lt;img onerror=1&gt;"&gt; &lt;/div&gt;</div></blockquote><p>&lt;script&gt;window.__pwned=1&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<a title="x\n\n<script>alert(1)</script>',
+      '<div><div>&lt;a title="x</div><p>&lt;script&gt;alert(1)&lt;/script&gt;</p></div>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
+      '<div><div>&lt;title title="&lt;img onerror=1&gt;"&gt;</div><p>&lt;/title a="</p><p>&lt;script&gt;alert(1)&lt;/script&gt;"</p></div>',
     ],
   ])('renders %j as %j with no handler prop', (input, expected) => {
     const result = compiler(input)
@@ -3787,6 +3801,15 @@ describe('markup a browser reads differently from the parser', () => {
       '<Img></Img>',
       ['onclick=function'],
     ],
+    [
+      '<div>\n<Btn onClick={() => 1}>x</Btn>\n</div>',
+      {
+        evalUnserializableExpressions: true,
+        overrides: { Btn: { props: {} } },
+      },
+      '<div><Btn>x</Btn></div>',
+      ['onClick=function'],
+    ],
   ])('with its options keeps %j and %j as %j with props %j', (input, options, expected, handlers) => {
     const result = compiler(input, options)
     expect(serialize(result)).toBe(expected)
@@ -3906,18 +3929,12 @@ describe('a capitalized tag an override matches is a component, and every other 
     expect(handlerProps(result)).toEqual([])
   })
 
-  it('keeps the handler of a capitalized tag an override makes a component as a prop', () => {
-    const result = compiler('<Btn onClick={go}>x</Btn>', {
-      overrides: { Btn: MyLink },
-    })
-    expect(handlerProps(result)).toEqual(['onClick=string'])
-  })
-
   it.each([
+    ['a component', { Btn: MyLink }],
     ['an element name', { Btn: 'a' }],
     ['an element component', { Btn: { component: 'a' } }],
     ['props alone', { Btn: { props: {} } }],
-  ])('drops the handler of a capitalized tag an override renders as %s, since Solid writes it onto the element', (_, overrides) => {
+  ])('drops the non-function handler of a capitalized tag an override renders as %s', (_, overrides) => {
     const result = compiler('<Btn onclick={alert(1)}>x</Btn>', { overrides })
     expect(handlerProps(result)).toEqual([])
   })
@@ -3959,16 +3976,13 @@ describe('a capitalized tag an override matches is a component, and every other 
     expect(handlerProps(result)).toEqual([])
   })
 
-  it('passes a capitalized tag its handler string only when an override makes it a component', () => {
+  it('drops a non-function handler string on a capitalized tag even when an override makes it a component', () => {
     const ast: MarkdownToJSX.ASTNode[] = [
       { attrs: { onClick: 'go' }, tag: 'Btn', type: RuleType.htmlSelfClosing },
     ]
     expect(handlerProps(astToJSX(ast))).toEqual([])
-    expect(
-      handlerProps(astToJSX(ast, { overrides: { Btn: { props: {} } } }))
-    ).toEqual([])
     expect(handlerProps(astToJSX(ast, { overrides: { Btn: MyLink } }))).toEqual(
-      ['onClick=string']
+      []
     )
   })
 
@@ -4403,5 +4417,53 @@ describe('frontmatter above a reference definition', () => {
         compiler('---\ntitle: Draft\n---', { preserveFrontmatter: true })
       )
     ).toBe('<pre>---\ntitle: Draft\n---</pre>')
+  })
+})
+
+describe('MarkdownProvider and reactive Markdown component', () => {
+  it('propagates context options and deep-merges overrides', () => {
+    createRoot(dispose => {
+      let value: unknown = MarkdownProvider({
+        get children() {
+          return Markdown({
+            children: '*a* **b**',
+            options: {
+              overrides: {
+                strong: { props: { class: 'local-strong' } },
+              },
+            },
+          })
+        },
+        options: {
+          forceWrapper: true,
+          overrides: {
+            em: { props: { class: 'ctx-em' } },
+          },
+        },
+      })
+      while (typeof value === 'function') {
+        value = value()
+      }
+      expect(serialize(value)).toBe(
+        '<span><em>a</em> <strong>b</strong></span>'
+      )
+      expect(treeProps(value)).toEqual([
+        ['class', 'ctx-em'],
+        ['class', 'local-strong'],
+      ])
+      dispose()
+    })
+  })
+
+  it('returns a reactive memo accessor for signal children', () => {
+    createRoot(dispose => {
+      const [md] = createSignal('**bold**')
+      const out = Markdown({ children: md })
+      expect(typeof out).toBe('function')
+      expect(serialize((out as unknown as () => JSX.Element)())).toBe(
+        '<strong>bold</strong>'
+      )
+      dispose()
+    })
   })
 })

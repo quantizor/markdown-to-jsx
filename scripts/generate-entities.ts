@@ -60,26 +60,12 @@ function generateEntityConstants(
     const lowerName = name.toLowerCase()
 
     if (unicodeByLowercase[lowerName]) {
-      if (unicodeByLowercase[lowerName] === unicode) {
-      } else {
+      if (unicodeByLowercase[lowerName] !== unicode) {
         entityMap[name] = unicode
       }
     } else {
       unicodeByLowercase[lowerName] = unicode
       entityMap[lowerName] = unicode
-    }
-  }
-
-  for (const { name, codepoints } of entities) {
-    const unicode = decodeCodepoints(codepoints)
-    const lowerName = name.toLowerCase()
-
-    if (
-      lowerName !== name &&
-      entityMap[lowerName] &&
-      entityMap[lowerName] !== unicode
-    ) {
-      entityMap[name] = unicode
     }
   }
 
@@ -154,7 +140,7 @@ function generateEntityConstants(
 var SINGLE = ${JSON.stringify(packedSingle)}
 var MULTI = ${JSON.stringify(packedMulti)}
 
-export const NAMED_CODES_TO_UNICODE: Record<string, string> = {}
+export const NAMED_CODES_TO_UNICODE: Record<string, string> = Object.create(null) as Record<string, string>
 
 var codePoint = 0
 SINGLE.split(',').forEach(function (group) {

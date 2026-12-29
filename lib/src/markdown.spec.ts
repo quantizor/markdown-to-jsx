@@ -3119,7 +3119,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<![CDATA[<a title="</style><a title="</textarea><a href="javascript:alert(1)">l</a> x" onclick=alert(1)>',
-      '<![CDATA[&lt;a title="&lt;/style>&lt;a title="&lt;/textarea><a >l</a> x" onclick=alert(1)>',
+      '<![CDATA[&lt;a title="&lt;/style>&lt;a title="&lt;/textarea>&lt;a >l&lt;/a> x" onclick=alert(1)>',
     ],
     ['a~~~~`b`', 'a\\~\\~\\~\\~`b`'],
     ['a~~~~\n\n`<b>`', 'a\\~\\~\\~\\~\n\n`<b>`'],
@@ -3210,7 +3210,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ["<C><?><a e='?>'> onclick/", "<C><?>&lt;a e='?>'> onclick/"],
     [
       '<![CDATA[<?><a e="?>"\n<!--"onclick>]',
-      '<!&#91;CDATA[<?>&lt;a e="?>"\n&lt;!--"onclick>]',
+      '<![CDATA[<?>&lt;a e="?>"\n&lt;!--"onclick>]',
     ],
     [
       '1. # [^1]\n[^1]:&#106avascript:alert(1)',
@@ -3464,7 +3464,7 @@ describe('markup a browser or downstream renderer reads differently from the par
     ['x&#60;~~~~javascript:alert(1)>', 'x<\\~\\~\\~\\~javascript:alert(1)>'],
     [
       '<div>\n<![cdata[><a e="]]>">\n</div>',
-      '<div><!&#91;cdata[>&lt;a e="]]>">\n</div>',
+      '<div><![cdata[>&lt;a e="]]>">\n</div>',
     ],
     [
       '<?e><a e="?>">\n<style>"onclick=alert(1)>',
@@ -3585,15 +3585,15 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<a title="?><!--[^1]: ![a](javascript:alert(1))\n</div\n-->',
-      '&lt;a title="?><!--[^1]: ![a&#93;(javascript:alert(1))\n</div\n-->',
+      '&lt;a title="?>&lt;!--\\[^1\\]: ![a]()\n\n&lt;/div>',
     ],
     [
       '1. </div x={a ><img src=x onerror=alert(1)>}>    innerHTML="x<img src=x onerror=alert(1)>"',
-      '1. </div>\n   \n   <pre><code>innerHTML="x&lt;img src=x onerror=alert(1)>"\n   </code></pre>',
+      '1. </div>    innerHTML="x<img src=x>"',
     ],
     [
       '- </div x={a ><img src=x onerror=alert(1)>}>    <b onclick=alert(1)>b</b>',
-      '- </div>\n  \n  <pre><code>&lt;b onclick=alert(1)>b&lt;/b>\n  </code></pre>',
+      '- </div>    <b >b</b>',
     ],
     [
       '<div x={a><a title="</textarea>[^1]: ![a](javascript:alert(1))\nprop:innerHTML="x<img src=x onerror=alert(1)>"](onclick={alert(1)}',
@@ -3608,6 +3608,139 @@ describe('markup a browser or downstream renderer reads differently from the par
       '![a\\\\\\](javascript:alert(1))b](/x)',
     ],
     ['![a [b] c](/x)', '![a \\[b\\] c](/x)'],
+    [
+      '<div>\nx\n<textarea><script>window.__pwned=1</script>',
+      '<div>x\n&lt;textarea>&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<style><script>window.__pwned=1</script>',
+      '<div>x\n&lt;style>&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\n<script>window.__pwned=1</script>',
+      '<div>x\n&lt;textarea>\n\n\n&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<!--\n\n<script>window.__pwned=1</script>',
+      '<div>x\n&lt;!--\n\n\n&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<svg>\nx\n<![CDATA[\n\n<script>window.__pwned=1</script>',
+      '<svg>\nx\n&lt;![CDATA[\n\n\n&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n<script>window.__pwned=1</script>',
+      '<div>&lt;title title="&lt;img onerror=1>">\n\n\n&lt;script>window.\\_\\_pwned=1&lt;/script>',
+    ],
+    [
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>',
+      '> <div>&lt;title title="&lt;img onerror=1>">\n> &lt;/div>\n>\n\n&lt;script>window.\\_\\_pwned=1&lt;/script>',
+    ],
+    [
+      '<!X><script></script >\n\n[x](img/src=x/onerror=1\\()',
+      '<!X>&lt;script>&lt;/script >\n\n\n[x](<img/src=x/onerror=1(>)',
+    ],
+    [
+      '<div>\nx\n<textarea>hi</textarea >\n</div>\n\n<em>ok</em>',
+      '<div>x\n&lt;textarea>hi&lt;/textarea >\n</div>\n\n\n<em>ok</em>',
+    ],
+    ['<div>\nx\n<!-- a --!> <b>y</b>', '<div>x\n&lt;!-- a --!> <b>y</b>'],
+    [
+      '<svg>\nx\n<g><![CDATA[<script>window.__pwned=1</script>',
+      '<svg>\nx\n<g>&lt;![CDATA[&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<div 0=1 onclick=1><!--<script>window.__pwned=1</script>',
+      '&lt;div 0=1 onclick=1>&lt;!--&lt;script>window.__pwned=1&lt;/script>',
+    ],
+    [
+      '<title>\n\n<script>window.__pwned=1</script>',
+      '<title>\n\n<script>window.__pwned=1</script>',
+    ],
+    [
+      '<xmp>\n\n<script>window.__pwned=1</script>',
+      '<xmp>\n\n<script>window.__pwned=1</script>',
+    ],
+    [
+      '<iframe>\n\n<script>window.__pwned=1</script>',
+      '<iframe>\n\n<script>window.__pwned=1</script>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\ny <iframe src="https://evil.example"></textarea></iframe>',
+      '<div>x\n&lt;textarea>\n\n\ny &lt;iframe src="https://evil.example">&lt;/textarea></iframe>',
+    ],
+    [
+      'ONERROR={alert(1)}<svg>\nx\n<![CDATA[><script>alert(1)</script><html <style><script>alert(1)</script>attr:onclick="alert(1)"',
+      'ONERROR={alert(1)}<svg>\nx\n\n<![CDATA[>&lt;script>alert(1)&lt;/script>&lt;html &lt;style>&lt;script>alert(1)&lt;/script>attr:onclick="alert(1)"',
+    ],
+    [
+      '<![CDATA[ > innerHTML="x<img src=x onerror=alert(1)>"<!-- x><noembed>[x](javascript&amp;amp;colon;alert(1))',
+      '<![CDATA[ > innerHTML="x&lt;img src=x>"&lt;!-- x>&lt;noembed>[x](javascript&amp;amp;colon;alert(1))',
+    ],
+    [
+      '<base attr:onerror={alert(1)}<pre><iframe <STYLE>',
+      '&lt;base attr:onerror={alert(1)}&lt;pre>&lt;iframe &lt;STYLE>',
+    ],
+    [
+      '<a title="<script>hello</script>">ok</a>',
+      '<a title="<script>hello</script>">ok</a>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\n[^1]: a <script>alert(1)</script>',
+      '<div>x\n&lt;textarea>\n\n\n[^1]: a &lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'x <textarea>\n\n[^1]: a <script>alert(1)</script>',
+      'x <textarea>\n\n[^1]: a <script>alert(1)</script>',
+    ],
+    [
+      '[^1]: a <textarea>\n\n<script>alert(1)</script>',
+      '[^1]: a <textarea>\n\n<script>alert(1)</script>',
+    ],
+    [
+      '"onclick=alert(1)><script></textarea></script\r>\n[^1]: /javascript:alert(1)<!-- x><noembed>',
+      '"onclick=alert(1)><script></textarea>&lt;/script\n\n>\n\n[^1]: <!---->/javascript:alert(1)&lt;!-- x><noembed>',
+    ],
+    [
+      "<div>\n<a title='x\n\n<style>body{}</style>",
+      "<div>&lt;a title='x\n\n\n&lt;style>body{}&lt;/style>",
+    ],
+    [
+      '<div>\n<a title="x\n\n<script>alert(1)</script>',
+      '<div>&lt;a title="x\n\n\n&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      '<svg>\nx\n\n<![CDATA[><script>alert(1)</script>',
+      '<svg>\nx\n\n\n<![CDATA[>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\n&lt;/textarea&gt; <script>alert(1)</script>',
+      '<div>x\n&lt;textarea>\n\n\n&lt;/textarea> &lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<!--\n\n--&gt; <script>alert(1)</script>',
+      '<div>x\n&lt;!--\n\n\n\\--> &lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      '<div>\nx\n<textarea>\n\n<div>\n</textarea \n\n<script>alert(1)</script>',
+      '<div>x\n&lt;textarea>\n\n\n&lt;div>&lt;/textarea \n\n\n&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>"',
+      '<div>&lt;title title="&lt;img onerror=1>">\n\n\n&lt;/title a="\n\n&lt;script>alert(1)&lt;/script>"',
+    ],
+    [
+      '[^1]: a\n\nx <textarea>\n\n[^2]: <script>alert(1)</script><title>',
+      '[^1]: a\n[^2]: &lt;script>alert(1)&lt;/script>&lt;title>\n\nx <textarea>',
+    ],
+    [
+      '[^1]: a <noembed>\n\nx </noembed><textarea>\n\n[^2]: </noembed><iframe></iframe><title>',
+      '[^1]: a <noembed>\n[^2]: &lt;/noembed>&lt;iframe>&lt;/iframe>&lt;title>\n\nx </noembed><textarea>',
+    ],
+    [
+      'x `<style>`\n\n[^1]: a <textarea>\n\ny <iframe></iframe>',
+      '[^1]: a <textarea>\n\nx `<style>`\n\ny <iframe></iframe>',
+    ],
   ])('writes %j as %j', (input, expected) => {
     expect(compiler(input)).toBe(expected)
   })
@@ -3615,31 +3748,31 @@ describe('markup a browser or downstream renderer reads differently from the par
   it.each([
     [
       '<!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>&lt;?x\n\n\nfoo ?>- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)',
     ],
     [
       '<!X><?x\n\nfoo ?>- <script>f</script><img src=x> onclick=alert(1)',
-      '<!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img src=x> onclick=alert(1)',
+      '<!X>&lt;?x\n\n\nfoo ?>- &lt;script>f&lt;/script><img src=x> onclick=alert(1)',
     ],
     [
       '<!X>  <?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<!X>  &lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>  &lt;?x\n\n\nfoo ?>- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)',
     ],
     [
       '<?p ?><!X><?x\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<?p ?><!X>&lt;?x\n\n\nfoo ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?p ?><!X>&lt;?x\n\n\nfoo ?>- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)',
     ],
     [
       '<?p ?><!X\n\nfoo >- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<?p ?>&lt;!X\n\n\nfoo >- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?p ?>&lt;!X\n\n\nfoo >- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)',
     ],
     [
       '<!X><!--x\n\nfoo -->- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<!X>&lt;!--x\n\n\nfoo -->- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<!X>&lt;!--x\n\n\nfoo -->- &lt;script>f&lt;/script>&lt;img\nsrc=x> onclick=alert(1)',
     ],
     [
       '<?a\nfoo ?><?x\n\nbar ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
-      '<?a\nfoo ?>&lt;?x\n\n\nbar ?>- <script>f</script><img\nsrc=x> onclick=alert(1)',
+      '<?a\nfoo ?>&lt;?x\n\n\nbar ?>- &lt;script>f&lt;/script><img\nsrc=x> onclick=alert(1)',
     ],
     ['<!X><?x ?>', '<!X><?x ?>'],
   ])('writes %j as %j (marked ends a declaration, processing instruction, or CDATA block at its terminator and starts the next block on the same line, so an opener there with no closer in its own string reads on into a later block)', (input, expected) => {
@@ -3703,19 +3836,19 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<div>\n<a title="></textarea>\nplain "text"\n<div>"onclick=alert(1)>',
-      '<pre>&lt;a title=">&lt;/textarea>\n\nplain "text"\n\n<div>"onclick=alert(1)>',
+      '<pre>&lt;a title=">&lt;/textarea>\n\nplain "text"\n&lt;div>"onclick=alert(1)>',
       'div',
       'pre',
     ],
     [
       '<div>\n<a title="></textarea>\n[r]: a "x"\n<div>"onclick=alert(1)>',
-      '[r]: a "x"\n\n<pre>&lt;a title=">&lt;/textarea>\n\n<div>"onclick=alert(1)>',
+      '[r]: a "x"\n\n<pre>&lt;a title=">&lt;/textarea>\n\n&lt;div>"onclick=alert(1)>',
       'div',
       'pre',
     ],
     [
       '<pre>\n<a title=">\n\nplain "text"\n\n<div>"onclick=alert(1)>\n</pre>',
-      '<div>&lt;a title=">\n\n\nplain "text"\n\n<div>"onclick=alert(1)></div>',
+      '<div>&lt;a title=">\n\n\nplain "text"\n\n&lt;div>"onclick=alert(1)></div>',
       'pre',
       'div',
     ],
@@ -3752,13 +3885,13 @@ describe('markup a browser or downstream renderer reads differently from the par
     ],
     [
       '<!DOCTYPE html><?x > \uFEFF\n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
-      '<!DOCTYPE html>&lt;?x > \uFEFF\n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \uFEFF\n\n\n&lt;a title="?>- &lt;script>f&lt;/script><!-- c -->&lt;img\nsrc=x> onclick=alert(1)',
       'b',
       'script',
     ],
     [
       '<!DOCTYPE html><?x > \n<a title="?>- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)',
-      '<!DOCTYPE html>&lt;?x > \n\n\n&lt;a title="?>- <script>f</script><!-- c --><img\nsrc=x> onclick=alert(1)',
+      '<!DOCTYPE html>&lt;?x > \n\n\n&lt;a title="?>- &lt;script>f&lt;/script><!-- c -->&lt;img\nsrc=x> onclick=alert(1)',
       'b',
       'script',
     ],
@@ -4944,5 +5077,270 @@ describe('render depth limit', () => {
     expect(astToMarkdown([node])).toBe(
       `${'> '.repeat($.MAX_RENDER_DEPTH)}\\*a\\*`
     )
+  })
+})
+
+describe('function attribute screening in markdown output', () => {
+  it('drops function attrs in astToMarkdown compileAttributes', () => {
+    expect(
+      astToMarkdown([
+        {
+          attrs: { 'data-ok': '1', onClick: () => 1 },
+          children: [{ text: 'x', type: RuleType.text }],
+          tag: 'Btn',
+          type: RuleType.htmlBlock,
+        },
+      ])
+    ).toBe('<Btn data-ok="1">\nx\n</Btn>')
+  })
+
+  it('drops evaluated function handler props inside verbatim HTML blocks', () => {
+    expect(
+      compiler('<div>\n<Btn onClick={() => 1}>x</Btn>\n</div>', {
+        evalUnserializableExpressions: true,
+        overrides: { Btn: { props: {} } },
+      })
+    ).toBe('<div><Btn >x</Btn>\n</div>')
+  })
+})
+
+describe('raw-text opener and footnote neutralization in markdown output', () => {
+  it('does not corrupt markup after an HTML5 double-escaped script close', () => {
+    expect(
+      compiler('<script>\n<!--\n<script>\n</script>\n\n<b>hello</b>')
+    ).toBe('<script><!--\n<script></script>\n\n<b>hello</b>')
+  })
+
+  it('neutralizes following script when a non-type-1 raw-text opener appears after an escaped tag', () => {
+    expect(
+      astToMarkdown(
+        parser('<div 0=1 onclick=1><title 0=1>\n\n<script>alert(1)</script>')
+      )
+    ).toBe(
+      '&lt;div 0=1 onclick=1>&lt;title 0=1>\n\n\n&lt;script>alert(1)&lt;/script>'
+    )
+  })
+
+  it('neutralizes a footnote hidden behind an unclosed raw opener even with duplicate earlier footnotes', () => {
+    expect(
+      astToMarkdown(
+        parser(
+          '[^1]: a\n[^1]: b\n\nx <textarea>\n\n[^2]: <script>alert(1)</script>'
+        )
+      )
+    ).toBe('[^1]: a\n[^2]: &lt;script>alert(1)&lt;/script>\n\nx <textarea>')
+  })
+
+  it('keeps pre-body footnotes intact when the body ends with an unclosed raw opener', () => {
+    expect(
+      astToMarkdown(parser('[^1]: <b>hello</b>\n\n<div>\nx\n<textarea>'))
+    ).toBe('[^1]: <b>hello</b>\n\n<div>x\n&lt;textarea>')
+  })
+
+  it('neutralizes following script when a JSX-brace raw opener appears after an escaped tag', () => {
+    expect(
+      astToMarkdown(
+        parser(
+          '<div 0=1 onclick=1><title a={b c}>\n\n<script>alert(1)</script>'
+        )
+      )
+    ).toBe(
+      '&lt;div 0=1 onclick=1>&lt;title a={b c}>\n\n\n&lt;script>alert(1)&lt;/script>'
+    )
+  })
+
+  it.each([
+    [
+      'double-quoted attribute',
+      '<div title="<textarea>">\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<div title="<textarea>"></div>',
+    ],
+    [
+      'single-quoted attribute',
+      "<div title='<script>'>\n\n[^1]: <b>ok</b>",
+      "[^1]: <b>ok</b>\n\n<div title='<script>'></div>",
+    ],
+    [
+      'processing instruction',
+      '<?xml <script> ?>\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<?xml <script> ?>\n',
+    ],
+    [
+      'DOCTYPE declaration',
+      '<!DOCTYPE html <textarea>>\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n<!DOCTYPE html <textarea>>\n',
+    ],
+    [
+      'closing tag quoted attribute',
+      '</div title="<script>">\n\n[^1]: <b>ok</b>',
+      '[^1]: <b>ok</b>\n\n</div>\n',
+    ],
+  ])('does not treat raw-text-like text inside %s as hiding footnotes', (_name, input, expected) => {
+    expect(astToMarkdown(parser(input))).toBe(expected)
+  })
+
+  it.each([
+    [
+      'hidden style inside escaped declaration tag (seed 11)',
+      '<!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'inline declaration after BOM close tag (seed 11)',
+      '</div\uFEFF><!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '&lt;/div\uFEFF><!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'hidden textarea inside escaped meta tag (seed 20b)',
+      '" onclick=alert(1)><title>a\n\n<!--</title><meta <textarea><script>alert(1)</script><a title="-->x <textarea a={><script>alert(1)</script>}',
+      '" onclick=alert(1)><title>a\n\n<!--</title>&lt;meta &lt;textarea>&lt;script>alert(1)&lt;/script>&lt;a title="-->x &lt;textarea a={>&lt;script>alert(1)&lt;/script>}',
+    ],
+    [
+      'unclosed HTML comment before script tag (seed 12)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><div 0=1 onclick=1><!--<script>alert(1)</script>',
+      '<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;div 0=1 onclick=1>&lt;!--&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'comment containing noembed and script before handler component (seed 12)',
+      '<!-- x><noembed><script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script><Foo onclick={[1]}>f</Foo>',
+      '<!-- x><noembed>&lt;script type="application/json" title="&lt;img onerror=1>">&lt;!--&lt;script>&lt;/script>&lt;script>alert(1)&lt;/script>-->&lt;/script><Foo >f</Foo>',
+    ],
+    [
+      'newline before stripped event handler keeps closing bracket on line (pullfrog witness)',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo\nonclick=alert(1)>f</Foo><!--\r-->',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo >f</Foo><!--\n-->',
+    ],
+    [
+      'comment after htmlBlock in list item stays inline (seed 14)',
+      '- <b>f</b><!-- c --><img\nsrc=x> onclick=alert(1)</title a="`<style>`',
+      '- <b>f</b><!-- c --><img src=x> onclick=alert(1)&lt;/title a="<code>&lt;style></code>',
+    ],
+    [
+      'unclosed tag before script block neutralizes script opener (seed 17)',
+      '[^1]:&#106avascript:alert(1)<div>\n\n```\n```\u000B\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n[l](/u "--><img src=x onerror=alert(1)>")<Foo [r]:\rjavascript:alert(1)\n<script><pre title="<script>alert(1)</script>">',
+      '[^1]: <!---->&#106avascript:alert(1)<div>\n\n````\n```\u000B\n\n</div>\n\n````\n\n<img src=x>\n\n[l](/u "-->&lt;img src=x onerror=alert(1)>")&lt;Foo \\[r\\]:\njavascript:alert(1)\n\n&lt;script><pre title="<script>alert(1)</script>">',
+    ],
+    [
+      'hidden style inside escaped anchor tag (seed 20a)',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n<a title=">- <br>\n  `<img src=x onerror=alert(1)>`\n<STYLE></div title="><script>alert(1)</script>">',
+      '<!--><div>a\n\n\n<?</div>\n<p><!x a\n\n&lt;a title=">- &lt;br>\n  `&lt;img src=x onerror=alert(1)>`\n&lt;STYLE>&lt;/div title=">&lt;script>alert(1)&lt;/script>">',
+    ],
+    [
+      'unclosed script with comment and CDATA before iframe (seed 2)',
+      '<SCRIPT><p><!-- a\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><iframe srcdoc="x"></iframe>',
+      '<SCRIPT>&lt;p>&lt;!-- a\n\n&lt;section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>&lt;iframe srcdoc="x">&lt;/iframe>',
+    ],
+    [
+      'pi terminator inside escaped attribute quote (seed 24a)',
+      '[x](javascript:alert(1)\u00a0"t")<div>\n<?e><a e="?>">`<style>`<script></textarea></script\u2029>\n',
+      '[x]()<div>\n\n<?e>&lt;a e="?>">`&lt;style>`&lt;script>&lt;/textarea>&lt;/script&#8233;>\n',
+    ],
+    [
+      'invalid mid-line textarea inside pre without escaped lt (seed 24b)',
+      '<Foo </div\n<html <span><javascript:alert(1)\u00a0x></span><pre><iframe [x <https:a\u00a0](javascript:alert(1))><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '&lt;Foo &lt;/div\n\n&lt;html &lt;span>[javascript:alert(1)\u00a0x]()</span><pre>&lt;iframe [x &lt;https:a\u00a0&#93;(javascript:alert(1))>&lt;textarea 0=1>&lt;/pre>\n\n&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'invalid mid-line textarea inside pre with title (seed 29a)',
+      '<set attributeName="&#111;nclick" to="alert(1)"/>\r\n</span><pre title="<script>alert(1)</script>"><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<set to="alert(1)">\n\n</span><pre title="<script>alert(1)</script>">&lt;textarea 0=1>&lt;/pre>\n\n&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'unclosed comment before footnote script (seed 30)',
+      '<annotation-xml><p><!-- a\n\n[^1]:&#106avascript:alert(1)<SCRIPT>\n\n',
+      '<annotation-xml><p><!-- a\n\n\n[^1]: <!---->&#106avascript:alert(1)&lt;SCRIPT>',
+    ],
+    [
+      'trailing unclosed end tag before iframe block (seed 31)',
+      '<!--\ufeff--></div\n<iframe srcdoc="x"></iframe>',
+      '<!--\ufeff-->&lt;/div\n\n\n&lt;iframe >&lt;/iframe>',
+    ],
+    [
+      'cdata terminator inside escaped attribute quote (seed 34)',
+      '<javascript:alert(1)//\u00a0><div>a\n\n<?</div>\n\n?>```\r\n<textarea\n```\n<![CDATA[x><a e="]]>">\n<!-- c --><script></textarea></script\u00a0>\n',
+      '[javascript:alert(1)//\u00a0]()<div>a\n\n<?</div>\n\n?>```\n\n\n<textarea\n```\n<![CDATA[x>&lt;a e="]]>">\n<!-- c -->&lt;script>&lt;/textarea>&lt;/script\u00a0>',
+    ],
+    [
+      'mid-line processing instruction after escaped lt (seed 45)',
+      '<div children="x"<a\fhref="javascript:alert(1)">x</a><?<iframe srcdoc="x"></iframe>',
+      '&lt;div children="x"&lt;a\fhref="javascript:alert(1)">x</a>&lt;?&lt;iframe ></iframe>',
+    ],
+    [
+      'textarea close token inside own title attribute (seed 50)',
+      '</div\r>\u2028\n<textarea title="</textarea/">`<style>`',
+      '</div>\u2028\n&lt;textarea title="&lt;/textarea/">`&lt;style>`',
+    ],
+    [
+      'unclosed mid-line comment after declaration block (seed 39)',
+      '<!X </script\u2029>[^1]<!-- x><noembed>- <pre>a</pre>\n  <img\n  src=x>" onclick=alert(1)><!--\uFEFF-->',
+      '<!X </script&#8233;>[^1]&lt;!-- x>&lt;noembed>- &lt;pre>a&lt;/pre>\n\n\n&lt;img\n  src=x>" onclick=alert(1)><!--\uFEFF-->',
+    ],
+    [
+      'unclosed quote in opening tag before inline code style tag (seed 44a)',
+      '<pre title="<script>x</script>"><!--\r--><b y=\'`<style>`"',
+      '<pre title="<script>x</script>"><!--\n\n\\-->&lt;b y=\'<code>&lt;style></code>"',
+    ],
+    [
+      'unclosed CDATA inside svg preserved across weaker unclosed declaration (seed 85)',
+      '<svg>\nx\n<![CDATA[><script>alert(1)</script>\n\n<p><!x a\n\n<a href="&#106avascript:alert(1)"><script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script>',
+      '<svg>\nx\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>\n\n\n&lt;p>&lt;!x a\n\n\n&lt;a >&lt;script type="application/json">&lt;!--&lt;script>&lt;/script>&lt;script>alert(1)&lt;/script>-->&lt;/script>',
+    ],
+    [
+      'unclosed textarea after CDATA script close neutralizes iframe (seed 59)',
+      '<script></textarea></script\ufeff>\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><textarea><script>alert(1)</script><iframe>',
+      '<script></textarea></script\ufeff>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]><textarea><script>alert(1)</script>&lt;iframe>',
+    ],
+    [
+      'unclosed textarea after svg CDATA neutralizes script (seed 61)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
+    ],
+    [
+      'style inside HTML block neutralizes trailing script (seed 65)',
+      '<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\u000b>\n',
+      '&lt;base &lt;img\nsrc=x\nonerror=alert(1)>`<style>`&lt;script></textarea></script\u000b>\n',
+    ],
+    [
+      'unclosed comment after textarea and fences neutralizes noembed (seed 67)',
+      '<textarea title="</textarea/"><textarea title="<img onerror=1>"><script>alert(1)</script></textarea><div>\n\n```\n```\f\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n<a\rhref="javascript:alert(1)">x</a><!-- x><noembed>',
+      '<textarea title="</textarea/">&lt;textarea title="&lt;img onerror=1>">&lt;script>alert(1)&lt;/script></textarea><div>\n\n````\n```\f\n\n</div>\n\n````\n\n<img src=x>\n\n<a>x</a>&lt;!-- x>&lt;noembed>',
+    ],
+    [
+      'style inside div HTML block neutralizes textarea and script (seed 69a)',
+      '<div <a\thref="javascript:alert(1)">x</a>`<style>`x <textarea a={><script>alert(1)</script>}',
+      '&lt;div &lt;a\thref="javascript:alert(1)">x</a>`<style>`x &lt;textarea a={>&lt;script>alert(1)</script>}',
+    ],
+    [
+      'unclosed script in link-ref-def footnote line neutralizes textarea (seed 69b)',
+      '[^2]: </script\u00a0>[x](\u2029javascript:alert(1))<script></textarea></script\u00a0>\n<textarea title="</textarea/"><a title="><script></textarea></script\u2029>\n',
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n&lt;textarea title="</textarea/">&lt;a title=">&lt;script></textarea></script&#8233;>',
+    ],
+    [
+      'code-span script does not whitelist hidden script after escaped html block opener',
+      '`<script>`\n<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\v>\n',
+      '`<script>`\n\n&lt;base &lt;img\nsrc=x\nonerror=alert(1)>`<style>`&lt;script></textarea></script\v>\n',
+    ],
+    [
+      'malformed inline anchor before style does not whitelist trailing script (seed 265)',
+      '`<style>`<a title="--!>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '`<style>`&lt;a title="--!>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)</script>',
+    ],
+    [
+      'malformed inline filtered script tag does not whitelist hidden script',
+      'a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      'a &lt;script 0=1>x</script>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
+    ],
+    [
+      'block-level script with non-inline attributes inside blockquote stays live',
+      '> <script 0=1>x</script>',
+      '> <script 0=1>x</script>',
+    ],
+    [
+      'blockquote HTML block does not extend past blockquote blank line into malformed inline script',
+      '> <div>\n>\n> a <script 0=1>x</script>\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      '> <div></div>\n>\n> a &lt;script 0=1>x</script>\n\n<section>&lt;svg title="&lt;img onerror=1>">\n\n\n&lt;!\\[CDATA\\[>&lt;script>alert(1)&lt;/script>\\]\\]>&lt;/div x={a >&lt;img src=x onerror=alert(1)>}>&lt;textarea 0=1></pre>\n\n&lt;script>alert(1)</script>',
+    ],
+  ])('does not escalate raw HTML in markdown output for %s', (_name, input, expected) => {
+    expect(astToMarkdown(parser(input))).toBe(expected)
   })
 })

@@ -309,6 +309,13 @@ describe('decodeEntityReferences', () => {
     expect(u.decodeEntityReferences('&amp')).toBe('&amp')
     expect(u.decodeEntityReferences('&amp;')).toBe('&')
   })
+
+  it('should not resolve Object.prototype keys as named entities', () => {
+    expect(
+      u.decodeEntityReferences('&constructor;&toString;&hasOwnProperty;')
+    ).toBe('&constructor;&toString;&hasOwnProperty;')
+    expect(u.decodeEntityReferences('&valueOf;')).toBe('&valueOf;')
+  })
 })
 
 describe('sanitizer', () => {
@@ -1321,49 +1328,18 @@ describe('withoutHandlerSource', () => {
     onerror: true,
   })
   const kept = { href: '/', onClick: fn }
-  function Card() {
-    return null
-  }
-  const resolveTag = (
-    tag: string,
-    overrides: Record<string, unknown> | undefined
-  ): unknown => {
-    const override = u.get(overrides, tag, undefined)
-    if (typeof override === 'function' || typeof override === 'string') {
-      return override
-    }
-    return (override as { component?: unknown } | undefined)?.component || tag
-  }
 
-  it.each([
-    ['a', undefined, kept],
-    ['a', { a: { props: {} } }, kept],
-    ['my-widget', { 'my-widget': Card }, kept],
-    ['Btn', undefined, kept],
-    ['Btn', { Other: Card }, kept],
-    ['Btn', { Btn: 'a' }, kept],
-    ['Btn', { Btn: { component: 'a' } }, kept],
-    ['Btn', { Btn: { props: {} } }, kept],
-    ['Btn', { Btn: Card }, attrs()],
-    ['Btn', { btn: { component: Card } }, attrs()],
-    ['BTN', { Btn: Card }, attrs()],
-  ])('gives the attributes of <%s> with %j as %j when the renderer resolves tags, leaving the node as written', (tag, overrides, expected) => {
+  it('drops every non-function handler attribute and keeps function handlers', () => {
     const own = attrs()
-    expect(u.withoutHandlerSource(tag, own, overrides, resolveTag)).toEqual(
-      expected
-    )
+    expect(u.withoutHandlerSource(own)).toEqual(kept)
     expect(own).toEqual(attrs())
-  })
-
-  it('strips string handlers from a component tag when the renderer only writes elements', () => {
-    expect(u.withoutHandlerSource('Btn', attrs(), { Btn: Card })).toEqual(kept)
   })
 
   it.each([
     ['no handler', { className: 'x', href: '/' }],
     ['no attributes', undefined],
   ])('gives back the same attributes with %s', (_, own) => {
-    expect(u.withoutHandlerSource('a', own, undefined)).toBe(own)
+    expect(u.withoutHandlerSource(own)).toBe(own)
   })
 })
 
@@ -1516,5 +1492,34 @@ describe('attributes a DOM setter rejects', () => {
     expect(Object.entries(u.htmlAttrsToJSXProps({ constructor: 'a' }))).toEqual(
       [['constructor', 'a']]
     )
+  })
+})
+
+describe('prefixRawAttrs', () => {
+  it.each([
+    ['', ''],
+    [' class="a"', ' class="a"'],
+    ['\tclass="a"', '\tclass="a"'],
+    ['class="a"', ' class="a"'],
+  ])('prefixes %j as %j', (raw, expected) => {
+    expect(u.prefixRawAttrs(raw)).toBe(expected)
+  })
+})
+
+describe('isEmptySelfTag', () => {
+  it.each([
+    ['<div>', 'div', true],
+    ['<div></div>', 'div', true],
+    ['<DIV class="a">\n  </div>', 'div', true],
+    ['<div class="a">', 'div', true],
+    ['<div1></div1>', 'div', false],
+    ['<div/>', 'div', false],
+    ['<div>x</div>', 'div', false],
+    ['<div><span></span></div>', 'div', false],
+    ['<div>   ', 'div', false],
+    ['<div', 'div', false],
+    ['<div></span>', 'div', false],
+  ])('checks %j for tag %j as %j', (text, tag, expected) => {
+    expect(u.isEmptySelfTag(text, tag)).toBe(expected)
   })
 })

@@ -522,7 +522,7 @@ describe('parseMarkdown', () => {
         type: RuleType.paragraph,
         children: [{ type: RuleType.text, text: '[^unclosed' }],
       },
-      { type: RuleType.footnote },
+      { _label: '^1', type: RuleType.footnote },
       {
         type: RuleType.paragraph,
         children: [
@@ -574,7 +574,7 @@ describe('parseMarkdown', () => {
           { type: RuleType.footnoteReference, target: '#a', text: 'A' },
         ],
       },
-      { type: RuleType.footnote },
+      { _label: '^a', type: RuleType.footnote },
     ])
   })
 
@@ -588,7 +588,7 @@ describe('parseMarkdown', () => {
         type: RuleType.paragraph,
         children: [{ type: RuleType.text, text: '[^a[b]' }],
       },
-      { type: RuleType.footnote },
+      { _label: '^a[b', type: RuleType.footnote },
     ])
   })
 
@@ -4235,6 +4235,7 @@ describe('multi-line HTML attributes', () => {
         [
           {
             "_isClosingTag": false,
+            "_openerNewline": true,
             "_rawAttrs": " data-variant='horizontalTable'",
             "_rawBody": 
         "  <dt>title</dt>
@@ -9882,6 +9883,7 @@ describe('a tag that matches an override is a component, and every other tag is 
       [
         {
           _isClosingTag: false,
+          _openerNewline: true,
           _rawAttrs: ' ',
           _rawBody: '',
           _verbatim: true,
@@ -9957,5 +9959,769 @@ describe('bare email domains accept underscores, while www domains reject them i
     ['http://a_b.com', '<p>http://a_b.com</p>'],
   ])('renders %j as %j', (input, html) => {
     expect(astToHTML(p.parser(input))).toBe(html)
+  })
+})
+
+describe('Solid-prefixed, fence, and bare-handler attribute screening', () => {
+  it('preserves safe attr:style as a string rather than a style object', () => {
+    const ast = p.parser('<Btn attr:style="color: red">x</Btn>', {
+      overrides: { Btn: { props: {} } },
+    })
+    expect(ast).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' attr:style="color: red"',
+        _rawOuter: '<Btn attr:style="color: red">x</Btn>',
+        _reparseSource: undefined,
+        _verbatim: true,
+        attrs: { 'attr:style': 'color: red' },
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'Btn',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('passes attr:href through a custom sanitizer with stripped prefix and svgSlotTag', () => {
+    const calls: [string, string | undefined, string | undefined][] = []
+    p.parser('<Image attr:href="https://example.com" />', {
+      overrides: { Image: { component: 'a' } },
+      sanitizer(input, tag, attribute) {
+        calls.push([input, tag, attribute])
+        return input
+      },
+    })
+    expect(calls).toEqual([['https://example.com', '', 'href']])
+  })
+
+  it('screens code fence action attributes with code as the tag', () => {
+    const ast = p.parser(
+      '```js action="data:image/svg+xml;base64,PHN2Zz4="\nx\n```'
+    )
+    expect(ast).toEqual([
+      {
+        infoString: 'action="data:image/svg+xml;base64,PHN2Zz4="',
+        lang: 'js',
+        text: 'x',
+        type: RuleType.codeBlock,
+      } as unknown as MarkdownToJSX.ASTNode,
+    ])
+  })
+
+  it('keeps bare handler attrs on registered tags for renderRule while stripping raw spans', () => {
+    const ast = p.parser('<Btn ONERROR attr:onerror>x</Btn>', {
+      overrides: { Btn: { props: {} } },
+    })
+    expect(ast).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawOuter: '<Btn >x</Btn>',
+        _reparseSource: '<Btn ONERROR attr:onerror>x</Btn>',
+        _verbatim: true,
+        attrs: { ONERROR: true, 'attr:onerror': true },
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'Btn',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('revokes SVG_IMAGE_SLOTS for Vue defineComponent-shaped overrides on Image', () => {
+    const ast = p.parser(
+      '<Image href="data:image/svg+xml;base64,PHN2Zz4=" />',
+      {
+        overrides: { Image: { props: ['href'], setup() {} } },
+      }
+    )
+    expect(ast).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawOpen: '<Image  />',
+        _verbatim: false,
+        attrs: {},
+        children: [],
+        tag: 'Image',
+        text: '',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('strips form-feed-padded brace content refresh URLs', () => {
+    const ast = p.parser(
+      '<Btn content={"0;url=javascript:alert(1)"\f}>x</Btn>',
+      { overrides: { Btn: { props: {} } } }
+    )
+    expect(ast).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawOuter: '<Btn >x</Btn>',
+        _verbatim: true,
+        attrs: {},
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'Btn',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('strips camelCase MozBinding in both string and brace-object style values', () => {
+    expect(
+      p.parser('<div style="MozBinding: url(https://evil.test/x#y)">x</div>')
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawBody: 'x',
+        _verbatim: false,
+        attrs: {},
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'div',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+    expect(
+      p.parser(
+        '<Btn style={{"MozBinding":"url(https://evil.test/x#y)"}}>x</Btn>',
+        { overrides: { Btn: { props: {} } } }
+      )
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawOuter: '<Btn >x</Btn>',
+        _verbatim: true,
+        attrs: {},
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'Btn',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+})
+
+describe('HTML5 raw-text closer and quote-aware tag-end scanning', () => {
+  it('handles WHATWG 3-state script data scanning in findRawTextClose', () => {
+    expect(p.findRawTextClose('a</script>b', 'script', 0)).toBe(1)
+    expect(
+      p.findRawTextClose('<!--<script></script>-->x</script>', 'script', 0)
+    ).toBe(25)
+    expect(
+      p.findRawTextClose('<!--<script></script>x</script>', 'script', 0)
+    ).toBe(22)
+    expect(p.findRawTextClose('<!--<script>--></script>', 'script', 0)).toBe(15)
+    expect(p.findRawTextClose('<!-->x</script>', 'script', 0)).toBe(6)
+    expect(p.findRawTextClose('anything</plaintext>', 'plaintext', 0)).toBe(-1)
+    expect(p.findRawTextClose('x</textareaX></textarea >', 'textarea', 0)).toBe(
+      13
+    )
+  })
+
+  it('finds unquoted closing > in tagGt', () => {
+    expect(p.tagGt('</div title="a>b">tail', 5, 22)).toBe(17)
+    expect(p.tagGt('</div title="unclosed>', 5, 22)).toBe(-1)
+  })
+
+  it('propagates unclosed escaped raw-text tags across blocks and out of blockquotes', () => {
+    const ast = p.parser(
+      '> <div>\n> <title title="<img onerror=1>">\n> </div>\n\n<script>window.__pwned=1</script>'
+    )
+    expect(ast[1]).toEqual({
+      children: [
+        { text: '<script>window.__pwned=1</script>', type: RuleType.text },
+      ],
+      type: RuleType.paragraph,
+    })
+  })
+
+  it('does not leak unclosed escaped raw-text state past closed tags, comments, or spans', () => {
+    expect(
+      p.parser('<title title="<img onerror=1>">hello</title>\n\n<b>bold</b>')
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawBody: 'hello',
+        _verbatim: false,
+        attrs: { title: '<img onerror=1>' },
+        children: [{ text: 'hello', type: RuleType.text }],
+        tag: 'title',
+        text: 'hello',
+        type: RuleType.htmlBlock,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _verbatim: false,
+            attrs: {},
+            children: [{ text: 'bold', type: RuleType.text }],
+            tag: 'b',
+            text: 'bold',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+    expect(p.parser('<!-- <div class="todo -->\n\n<b>Hello</b>')).toEqual([
+      {
+        _endsWithGT: false,
+        raw: true,
+        text: '<!-- &lt;div class="todo -->\n',
+        type: RuleType.htmlComment,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _verbatim: false,
+            attrs: {},
+            children: [{ text: 'Hello', type: RuleType.text }],
+            tag: 'b',
+            text: 'Hello',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+    const expectedSpan = [
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _verbatim: false,
+            attrs: {},
+            children: [
+              {
+                _isClosingTag: false,
+                _rawOpen: '<title >',
+                attrs: { title: '<img onerror=1>' },
+                tag: 'title',
+                type: RuleType.htmlSelfClosing,
+              },
+            ],
+            tag: 'span',
+            text: '&lt;title title="&lt;img onerror=1>">',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _verbatim: false,
+            attrs: {},
+            children: [{ text: 'Hello', type: RuleType.text }],
+            tag: 'b',
+            text: 'Hello',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ]
+    expect(
+      p.parser('<span><title title="<img onerror=1>"></span>\n\n<b>Hello</b>')
+    ).toEqual(expectedSpan)
+    expect(
+      p.parser(
+        '<span><title title="<img onerror=1>"></span>\n\n<b>Hello</b>\n\n[ref]: /u'
+      )
+    ).toEqual([
+      {
+        refs: { ref: { target: '/u', title: undefined } },
+        type: RuleType.refCollection,
+      },
+      ...expectedSpan,
+    ])
+  })
+
+  it('neutralizes CDATA across blocks after an escaped svg opener', () => {
+    expect(
+      p.parser(
+        '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>window.__pwned=1</script>]]>'
+      )
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: '',
+        _rawBody: '&lt;svg title="&lt;img onerror=1>">\n',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'section',
+        text: '&lt;svg title="&lt;img onerror=1>">\n',
+        type: RuleType.htmlBlock,
+      },
+      {
+        children: [
+          {
+            text: '<![CDATA[><script>window.__pwned=1</script>]]>',
+            type: RuleType.text,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+  })
+
+  it('continues unclosed raw-text end tags across blocks and parses closing div with newline as type 6', () => {
+    expect(
+      p.parser(
+        '<div>\n<title title="<img onerror=1>">\n\n</title a="\n\n<script>alert(1)</script>'
+      )
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: '',
+        _rawBody: '&lt;title title="&lt;img onerror=1>">\n',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'div',
+        text: '&lt;title title="&lt;img onerror=1>">\n',
+        type: RuleType.htmlBlock,
+      },
+      {
+        children: [{ text: '</title a="', type: RuleType.text }],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [{ text: '<script>alert(1)</script>', type: RuleType.text }],
+        type: RuleType.paragraph,
+      },
+    ])
+    expect(p.parser('</div\n<script>alert(1)</script>')).toEqual([
+      {
+        _isClosingTag: true,
+        _rawBody: 'alert(1)</script>',
+        _rawClose: '&lt;/div\n&lt;script>',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'div',
+        text: 'alert(1)</script>',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('keeps valid quoted script text inside attributes while neutralizing malformed hidden raw-text tags', () => {
+    expect(p.parser('<a title="<script>hello</script>">ok</a>')).toEqual([
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: 'title="<script>hello</script>"',
+            _verbatim: false,
+            attrs: { title: '<script>hello</script>' },
+            children: [{ text: 'ok', type: RuleType.text }],
+            tag: 'a',
+            text: 'ok',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+    expect(
+      p.parser('<base attr:onerror={alert(1)}<pre><iframe <STYLE>')
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawOuter:
+          '&lt;base attr:onerror={alert(1)}&lt;pre>&lt;iframe &lt;STYLE>',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'base',
+        text: '&lt;base attr:onerror={alert(1)}&lt;pre>&lt;iframe &lt;STYLE>',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('parses newline around = and falls back from unclosed brace values', () => {
+    expect(
+      p.parser('x <textarea a=\n1><script>window.__pwned=1</script>')
+    ).toEqual([
+      {
+        children: [
+          { text: 'x ', type: RuleType.text },
+          {
+            _isClosingTag: false,
+            _rawOpen: '<textarea a=\n1>',
+            attrs: { a: '1' },
+            tag: 'textarea',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _rawBody: 'window.__pwned=1',
+            _rawClose: '</script>',
+            _verbatim: true,
+            attrs: {},
+            children: [],
+            tag: 'script',
+            text: 'window.__pwned=1',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+    expect(
+      p.parser('x <textarea a={><script>window.__pwned=1</script>}')
+    ).toEqual([
+      {
+        children: [
+          { text: 'x ', type: RuleType.text },
+          {
+            _isClosingTag: false,
+            _rawOpen: '<textarea a={>',
+            attrs: { a: '{' },
+            tag: 'textarea',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _rawBody: 'window.__pwned=1',
+            _rawClose: '</script>',
+            _verbatim: true,
+            attrs: {},
+            children: [],
+            tag: 'script',
+            text: 'window.__pwned=1',
+            type: RuleType.htmlBlock,
+          },
+          { text: '}', type: RuleType.text },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+  })
+
+  it('keeps unparsed type 1 openers as _rawOuter', () => {
+    expect(
+      p.parser('<textarea 0=1></pre>\n<script>window.__pwned=1</script>')
+    ).toEqual([
+      {
+        _isClosingTag: false,
+        _rawOuter: '<textarea 0=1></pre>',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'textarea',
+        text: '',
+        type: RuleType.htmlBlock,
+      },
+      {
+        _isClosingTag: false,
+        _rawAttrs: '',
+        _rawBody: 'window.__pwned=1',
+        _rawClose: '</script>',
+        _verbatim: true,
+        attrs: {},
+        children: [],
+        tag: 'script',
+        text: 'window.__pwned=1',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('does not corrupt following blocks when a backtick code span holds raw markup beside a reference definition', () => {
+    expect(
+      p.parser('[r]: /u\n\nx `<?><textarea 0=1 onclick=1> ?>` y\n\n<b>ok</b>')
+    ).toEqual([
+      {
+        refs: { r: { target: '/u', title: undefined } },
+        type: RuleType.refCollection,
+      },
+      {
+        children: [
+          { text: 'x ', type: RuleType.text },
+          { text: '<?><textarea 0=1 onclick=1> ?>', type: RuleType.codeInline },
+          { text: ' y', type: RuleType.text },
+        ],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _reparseSource: undefined,
+            _verbatim: false,
+            attrs: {},
+            children: [{ text: 'ok', type: RuleType.text }],
+            tag: 'b',
+            text: 'ok',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+  })
+
+  it('isolates parser state across re-entrant parser calls inside options.sanitizer', () => {
+    const out = p.parser('<a href="/ok">hi</a>\n\n<b>after</b>', {
+      sanitizer: input => {
+        p.parser('<?><textarea 0=1 onclick=1> ?>')
+        return input
+      },
+    })
+    expect(out).toEqual([
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: 'href="/ok"',
+            _reparseSource: undefined,
+            _verbatim: false,
+            attrs: { href: '/ok' },
+            children: [{ text: 'hi', type: RuleType.text }],
+            tag: 'a',
+            text: 'hi',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: false,
+            _rawAttrs: '',
+            _reparseSource: undefined,
+            _verbatim: false,
+            attrs: {},
+            children: [{ text: 'after', type: RuleType.text }],
+            tag: 'b',
+            text: 'after',
+            type: RuleType.htmlBlock,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+    ])
+  })
+
+  it.each([
+    'style',
+    'attr:style',
+  ])('blocks %s values with a comment opener inside a quoted CSS string', attrName => {
+    const out = p.parser(
+      `<div ${attrName}="a: '/*'; background: url(javascript:alert(1))">x</div>`
+    )
+    expect(out).toEqual([
+      {
+        _isClosingTag: false,
+        _rawAttrs: ' ',
+        _rawBody: 'x',
+        _reparseSource: undefined,
+        _verbatim: false,
+        attrs: {},
+        children: [{ text: 'x', type: RuleType.text }],
+        tag: 'div',
+        text: 'x',
+        type: RuleType.htmlBlock,
+      },
+    ])
+  })
+
+  it('does not treat non-ATX hash lines as heading breaks during streaming ref collection', () => {
+    const refs: Record<string, { target: string; title: string | undefined }> =
+      Object.create(null)
+    p.collectReferenceDefinitions(
+      '#######x\n[a]: https://example.com',
+      refs,
+      p.toParseOptions({ optimizeForStreaming: true })
+    )
+    expect(Object.keys(refs)).toEqual([])
+    p.collectReferenceDefinitions(
+      '#hashtag\n[b]: https://example.com',
+      refs,
+      p.toParseOptions({ optimizeForStreaming: true })
+    )
+    expect(Object.keys(refs)).toEqual([])
+  })
+
+  it.each([
+    [
+      'hidden style inside escaped declaration tag (seed 11)',
+      '<!X <a title="</style>content={"0;url=javascript:alert(1)"\f}<style><script>alert(1)</script>',
+      '<!X &lt;a title="&lt;/style>content={"0;url=javascript:alert(1)"\f}&lt;style>&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'hidden textarea inside escaped meta tag (seed 20b)',
+      '" onclick=alert(1)><title>a\n\n<!--</title><meta <textarea><script>alert(1)</script><a title="-->x <textarea a={><script>alert(1)</script>}',
+      '" onclick=alert(1)><title>a\n\n<!--</title>&lt;meta &lt;textarea>&lt;script>alert(1)&lt;/script>&lt;a title="-->x &lt;textarea a={>&lt;script>alert(1)&lt;/script>}',
+    ],
+    [
+      'unclosed HTML comment before script tag (seed 12)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><div 0=1 onclick=1><!--<script>alert(1)</script>',
+      '<section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>&lt;div 0=1 onclick=1><!--&lt;script>alert(1)&lt;/script>',
+    ],
+    [
+      'newline before stripped event handler keeps closing bracket on line (pullfrog witness)',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo\nonclick=alert(1)>f</Foo><!--\r-->',
+      '<set to="a"/><!-- x><script>alert(1)</script>- <Foo >f</Foo><!--\r-->',
+    ],
+    [
+      'hidden style inside escaped anchor tag (seed 20a)',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n<a title=">- <br>\n  `<img src=x onerror=alert(1)>`\n<STYLE></div title="><script>alert(1)</script>">',
+      '<!--><div>a\n\n<?</div>\n<p><!x a\n\n&lt;a title=">- &lt;br>\n  `&lt;img src=x onerror=alert(1)>`\n&lt;STYLE>&lt;/div title=">&lt;script>alert(1)&lt;/script>">',
+    ],
+    [
+      'unclosed script with comment and CDATA before iframe (seed 2)',
+      '<SCRIPT><p><!-- a\n\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><iframe srcdoc="x"></iframe>',
+      '<SCRIPT><p><!-- a\n\n<section>\n&lt;svg title="&lt;img onerror=1>">\n\n&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]><iframe ></iframe>',
+    ],
+    [
+      'hidden svg inside escaped tag before CDATA (seed 28)',
+      '<![CDATA[<!--\t--></b <="><c t="> "<svg 0=1 onclick=1><![CDATA[><script>alert(1)</script>]]>',
+      '<![CDATA[<!--\t--></b <=">&lt;c t="> "&lt;svg 0=1 onclick=1>&lt;![CDATA[>&lt;script>alert(1)&lt;/script>]]>',
+    ],
+  ])('neutralizes %s', (_name, input, expected) => {
+    expect(p.stripDangerousHtml(input, true, false, true)).toBe(expected)
+  })
+
+  it('keeps unclosed quote state from comment onto trailing script on same line (seed 38b)', () => {
+    expect(
+      p.parser('<!--</title><br title="--><script>alert(1)</script>">')
+    ).toEqual([
+      {
+        _endsWithGT: false,
+        raw: true,
+        text: '<!--</title>&lt;br title="-->&lt;script>alert(1)&lt;/script>">',
+        type: RuleType.htmlComment,
+      },
+    ])
+  })
+
+  it('drops lazy line marker from fenced code block inside blockquote (seed 47)', () => {
+    expect(p.parser('</noscript></div\r></script\t>```\u000b\n[l](')).toEqual([
+      {
+        children: [
+          {
+            _isClosingTag: true,
+            _rawClose: '</noscript>',
+            attrs: {},
+            tag: 'noscript',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            text: '</div',
+            type: RuleType.text,
+          },
+        ],
+        type: RuleType.paragraph,
+      },
+      {
+        children: [
+          {
+            _isClosingTag: true,
+            _rawClose: '</script\t>',
+            attrs: {},
+            tag: 'script',
+            type: RuleType.htmlSelfClosing,
+          },
+          {
+            attrs: undefined,
+            lang: '\u000b',
+            text: '[l](',
+            type: RuleType.codeBlock,
+          },
+        ],
+        type: RuleType.blockQuote,
+      },
+    ])
+  })
+
+  it.each([
+    [
+      'unclosed textarea after CDATA script close hides iframe (seed 59)',
+      '<script></textarea></script\ufeff>\n<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]><textarea><script>alert(1)</script><iframe>',
+      5120,
+      '<div>&lt;x><textarea><script>alert(1)</script><iframe></div>',
+      '<div>&lt;x><textarea><script>alert(1)</script><iframe></div>',
+      '<div>&lt;x><iframe></div>',
+      '<div>&lt;x>&lt;iframe></div>',
+    ],
+    [
+      'unclosed textarea after svg CDATA hides script (seed 61)',
+      '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]></div x={a ><img src=x onerror=alert(1)>}><textarea 0=1></pre>\n<script>alert(1)</script>',
+      4096,
+      '<div>&lt;x><script>alert(1)</script></div>',
+      '<div>&lt;x>&lt;script>alert(1)</script></div>',
+      '<div>&lt;x><textarea>ok</textarea></div>',
+      '<div>&lt;x><textarea>ok</textarea></div>',
+    ],
+    [
+      'style inside HTML block hides script (seed 65)',
+      '<base <img\rsrc=x\ronerror=alert(1)>`<style>`<script></textarea></script\u000b>\n',
+      2049,
+      '`<style>`<script>alert(1)</script>',
+      '`<style>`&lt;script>alert(1)</script>',
+      '<style>a</style>',
+      '<style>a</style>',
+    ],
+    [
+      'unclosed comment after textarea and fences hides noembed (seed 67)',
+      '<textarea title="</textarea/"><textarea title="<img onerror=1>"><script>alert(1)</script></textarea><div>\n\n```\n```\f\n\n</div>\n\n```\n<img src=x onerror=alert(1)>\n<a\rhref="javascript:alert(1)">x</a><!-- x><noembed>',
+      4096,
+      '<a>x</a>&lt;!-- x><noembed>',
+      '<a>x</a>&lt;!-- x>&lt;noembed>',
+      '<textarea>ok</textarea>',
+      '<textarea>ok</textarea>',
+    ],
+    [
+      'style inside div HTML block hides textarea (seed 69a)',
+      '<div <a\thref="javascript:alert(1)">x</a>`<style>`x <textarea a={><script>alert(1)</script>}',
+      2048,
+      '`<style>`x <textarea a={><script>alert(1)</script>}',
+      '`<style>`x &lt;textarea a={>&lt;script>alert(1)</script>}',
+      '<style>a</style>',
+      '<style>a</style>',
+    ],
+    [
+      'unclosed script in footnote definition hides textarea (seed 69b)',
+      '[^2]: </script\u00a0>[x](\u2029javascript:alert(1))<script></textarea></script\u00a0>\n<textarea title="</textarea/"><a title="><script></textarea></script\u2029>\n',
+      1024,
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n<textarea title="</textarea/">',
+      '[^2]: &lt;/script\u00a0>[x]()<script></textarea>&lt;/script\u00a0>\n\n&lt;textarea title="</textarea/">',
+      '<script>1</script>',
+      '<script>1</script>',
+    ],
+  ])('tracks source live filtered tag mask and neutralizes escalations for %s', (_name, source, expectedMask, sampleA, expectedA, sampleB, expectedB) => {
+    const ast = p.parser(source)
+    const mask = p.getSourceLiveRawMask(ast)
+    expect(mask).toBe(expectedMask)
+    expect(p.neutralizeEscalatedRawTags(sampleA, mask ?? 0, true, 0)).toBe(
+      expectedA
+    )
+    expect(p.neutralizeEscalatedRawTags(sampleB, mask ?? 0, true, 0)).toBe(
+      expectedB
+    )
   })
 })

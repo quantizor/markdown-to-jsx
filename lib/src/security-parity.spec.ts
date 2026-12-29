@@ -1,11 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { compiler as htmlCompiler } from './html.ts'
+import type { JSX } from 'solid-js'
+import { astToHTML, compiler as htmlCompiler } from './html.ts'
 import { compiler as markdownCompiler } from './markdown.ts'
-import { compiler as nativeCompiler } from './native.tsx'
-import { compiler as reactCompiler } from './react.tsx'
-import { compiler as solidCompiler } from './solid.tsx'
+import { astToNative, compiler as nativeCompiler } from './native.tsx'
+import { parser } from './parse.ts'
+import {
+  astToJSX as reactAstToJSX,
+  compiler as reactCompiler,
+} from './react.tsx'
+import {
+  astToJSX as solidAstToJSX,
+  compiler as solidCompiler,
+} from './solid.tsx'
 import { elementTypes, treeProps } from './test-tree.ts'
-import { compiler as vueCompiler } from './vue.tsx'
+import { astToJSX as vueAstToJSX, compiler as vueCompiler } from './vue.tsx'
 
 interface DangerCase {
   id: string
@@ -284,6 +292,11 @@ const KEPT_VALUES = [
     '<div style="background:url(&quot;data:image/png;base64,AA==&quot;)">x</div>',
     'data:image/png;base64,AA==',
   ],
+  [
+    'a safe attr:style string',
+    '<div attr:style="color: red">x</div>',
+    'color: red',
+  ],
 ] as const
 
 function dumpJsx(value: unknown): string {
@@ -312,9 +325,6 @@ describe('a safe value next to a blocked one', () => {
 describe('a brace handler on a tag `overrides` registers', () => {
   const md = '<Card onclick={alert(1)}>x</Card>'
   const element = { Card: { component: 'a' as const } }
-  const registered = { Card: { props: {} } }
-  const Echo = (props: { onclick?: unknown }) => String(props.onclick)
-  const component = { Card: Echo }
 
   it.each([
     ['html', () => htmlCompiler(md, { overrides: element })],
@@ -325,21 +335,6 @@ describe('a brace handler on a tag `overrides` registers', () => {
     ['native', () => dumpJsx(nativeCompiler(md, { overrides: element }))],
   ] as const)('leaves %s output no handler when the override renders an element', (_name, run) => {
     expect(run()).not.toContain('alert(1)')
-  })
-
-  it.each([
-    ['html', () => htmlCompiler(md, { overrides: registered }), false],
-    ['markdown', () => markdownCompiler(md, { overrides: registered }), false],
-    ['vue', () => dumpJsx(vueCompiler(md, { overrides: component })), false],
-    ['react', () => dumpJsx(reactCompiler(md, { overrides: component })), true],
-    ['solid', () => dumpJsx(solidCompiler(md, { overrides: component })), true],
-    [
-      'native',
-      () => dumpJsx(nativeCompiler(md, { overrides: component })),
-      true,
-    ],
-  ] as const)('gives the handler to a registered component in %s output only where no element writes it', (_name, run, kept) => {
-    expect(run().includes('alert(1)')).toBe(kept)
   })
 })
 
@@ -641,5 +636,237 @@ describe('attributes a DOM setter rejects', () => {
   it('keeps the names in the string outputs', () => {
     expect(htmlCompiler(md)).toBe(`<p>${md}</p>`)
     expect(markdownCompiler(md)).toBe(md)
+  })
+})
+
+describe('non-function handler and brace-prop screening parity', () => {
+  const registered = { Btn: { props: {} } }
+  const Echo = (props: Record<string, unknown>) => JSON.stringify(props)
+  const SolidEcho = (props: Record<string, unknown>) =>
+    ({ p: props, t: 'div' }) as unknown as JSX.Element
+  const component = { Btn: Echo }
+  const solidComponent = { Btn: SolidEcho }
+
+  it.each([
+    '<Btn onclick={alert(1)}>x</Btn>',
+    '<Btn ONERROR={window.__pwn=1}>x</Btn>',
+    '<Btn Onclick={alert(1)}>x</Btn>',
+    '<Btn attr:onerror={alert(1)}>x</Btn>',
+    '<Btn attr:onClick={alert(1)}>x</Btn>',
+    '<Btn bool:onerror={true}>x</Btn>',
+    '<Btn prop:onerror={alert(1)}>x</Btn>',
+    '<Btn on:error={alert(1)}>x</Btn>',
+    '<Btn oncapture:error={alert(1)}>x</Btn>',
+    '<Btn ONERROR>x</Btn>',
+    '<Btn attr:onerror>x</Btn>',
+  ])('drops non-function handler %s across all six compilers', md => {
+    expect(htmlCompiler(md, { overrides: registered })).toBe('<Btn >x</Btn>')
+    expect(markdownCompiler(md, { overrides: registered })).toBe(
+      '<Btn >x</Btn>'
+    )
+    expect(treeProps(reactCompiler(md, { overrides: component }))).toEqual([
+      ['className', undefined],
+    ])
+    expect(treeProps(solidCompiler(md, { overrides: solidComponent }))).toEqual(
+      []
+    )
+    expect(treeProps(vueCompiler(md, { overrides: component }))).toEqual([
+      ['key', 0],
+    ])
+    expect(treeProps(nativeCompiler(md, { overrides: component }))).toEqual([
+      ['style', [{ fontSize: 16, lineHeight: 24 }, undefined]],
+    ])
+  })
+
+  it.each([
+    '<Btn style={background:url(javascript:alert(1))}>x</Btn>',
+    '<Btn attr:style={{"\\u0062ehavior":"url(x.htc)"}}>x</Btn>',
+    '<Btn style={[{"background":"url(\\u006aavascript:alert(1))"}]}>x</Btn>',
+    '<Btn content={0;url=javascript:alert(1)}>x</Btn>',
+    '<Btn content={"0;url=javascript:alert(1)"}>x</Btn>',
+    '<Btn content={0;url=data:image/svg+xml;base64,PHN2Zz4=}>x</Btn>',
+    '<Btn action={data:image/svg+xml;base64,PHN2Zz4=}>x</Btn>',
+    '<Btn action={"data:image/svg+xml;base64,PHN2Zz4="}>x</Btn>',
+    '<Btn action={ ["javascript:alert(1)"] }>x</Btn>',
+    '<Btn attributeName={ ["href"] }>x</Btn>',
+  ])('drops unsafe brace prop %s across all six compilers', md => {
+    expect(htmlCompiler(md, { overrides: registered })).toBe('<Btn >x</Btn>')
+    expect(markdownCompiler(md, { overrides: registered })).toBe(
+      '<Btn >x</Btn>'
+    )
+    expect(treeProps(reactCompiler(md, { overrides: component }))).toEqual([
+      ['className', undefined],
+    ])
+    expect(treeProps(solidCompiler(md, { overrides: solidComponent }))).toEqual(
+      []
+    )
+    expect(treeProps(vueCompiler(md, { overrides: component }))).toEqual([
+      ['key', 0],
+    ])
+    expect(treeProps(nativeCompiler(md, { overrides: component }))).toEqual([
+      ['style', [{ fontSize: 16, lineHeight: 24 }, undefined]],
+    ])
+  })
+
+  it('rejects data:image/svg+xml on overridden Image tags across all six compilers', () => {
+    const md = '<Image href="data:image/svg+xml;base64,PHN2Zz4=" />'
+    const asLink = { Image: { component: 'a' as const } }
+    const asComp = { Image: Echo }
+    const asSolidComp = { Image: SolidEcho }
+    expect(htmlCompiler(md, { overrides: asLink })).toBe('<a ></a>')
+    expect(markdownCompiler(md, { overrides: asLink })).toBe('<a></a>')
+    expect(treeProps(reactCompiler(md, { overrides: asComp }))).toEqual([
+      ['className', undefined],
+    ])
+    expect(treeProps(solidCompiler(md, { overrides: asSolidComp }))).toEqual([])
+    expect(treeProps(vueCompiler(md, { overrides: asComp }))).toEqual([
+      ['key', 0],
+    ])
+    expect(treeProps(nativeCompiler(md, { overrides: asComp }))).toEqual([
+      ['style', undefined],
+    ])
+  })
+
+  it('rejects data:image/svg+xml on overridden markdown images across all five non-markdown compilers', () => {
+    const svgUrl =
+      'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+'
+    const md = `![x](${svgUrl})`
+    const asIframe = { img: { component: 'iframe' as const } }
+    const asComp = { img: Echo }
+    const asSolidComp = { img: SolidEcho }
+
+    expect(htmlCompiler(md, { overrides: asIframe })).toBe(
+      '<p><iframe src="" alt="x" /></p>'
+    )
+    expect(treeProps(reactCompiler(md, { overrides: asIframe }))).toEqual([
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+      ['className', undefined],
+    ])
+    expect(treeProps(reactCompiler(md, { overrides: asComp }))).toEqual([
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+      ['className', undefined],
+    ])
+    expect(treeProps(solidCompiler(md, { overrides: asIframe }))).toEqual([
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+    ])
+    expect(treeProps(solidCompiler(md, { overrides: asSolidComp }))).toEqual([
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+    ])
+    expect(treeProps(vueCompiler(md, { overrides: asIframe }))).toEqual([
+      ['key', 0],
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+    ])
+    expect(treeProps(vueCompiler(md, { overrides: asComp }))).toEqual([
+      ['key', 0],
+      ['alt', 'x'],
+      ['title', undefined],
+      ['src', undefined],
+    ])
+    expect(treeProps(nativeCompiler(md, { overrides: asComp }))).toEqual([])
+  })
+
+  it('rejects data:image/svg+xml on render-time overridden HTML img nodes in astToHTML and astToJSX', () => {
+    const svgUrl =
+      'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+PC9zdmc+'
+    const ast = parser(`<img src="${svgUrl}">`)
+    const asIframe = { img: 'iframe' as const }
+    const asComp = { img: Echo }
+    const asSolidComp = { img: SolidEcho }
+
+    expect(astToHTML(ast, { overrides: asIframe })).toBe('<iframe></iframe>')
+    expect(treeProps(reactAstToJSX(ast, { overrides: asComp }))).toEqual([
+      ['className', undefined],
+    ])
+    expect(treeProps(solidAstToJSX(ast, { overrides: asSolidComp }))).toEqual(
+      []
+    )
+    expect(treeProps(vueAstToJSX(ast, { overrides: asComp }))).toEqual([
+      ['key', 0],
+    ])
+    expect(treeProps(astToNative(ast, { overrides: asComp }))).toEqual([
+      ['style', undefined],
+    ])
+  })
+
+  it.each([
+    [
+      'list item after div with unsafe textarea',
+      '- <div>\n  <textarea title="<img onerror=1>">\n  </div>\n- <script>alert(1)</script>',
+      '<ul><li><div>&lt;textarea title="&lt;img onerror=1>">\n&lt;/div></li><li>&lt;script&gt;alert(1)&lt;/script&gt;</li></ul>',
+    ],
+    [
+      'list item after inline raw markup with unsafe textarea',
+      '- x <?><textarea 0=1 onclick=1> ?>\n- <script>alert(1)</script>',
+      '<ul><li>x <?>&lt;textarea 0=1 onclick=1> ?></li><li>&lt;script&gt;alert(1)&lt;/script&gt;</li></ul>',
+    ],
+    [
+      'inline pre with unclosed unsafe textarea',
+      'x <pre><textarea 0=1 onclick=1></pre><script>alert(1)</script>',
+      '<p>x <pre>&lt;textarea 0=1 onclick=1></pre>&lt;script&gt;alert(1)&lt;/script&gt;</p>',
+    ],
+    [
+      'nested span with raw markup unclosed textarea',
+      'x <span><?><textarea 0=1 onclick=1> ?></span><script>alert(1)</script>',
+      '<p>x <span><?>&lt;textarea 0=1 onclick=1> ?></span>&lt;script&gt;alert(1)&lt;/script&gt;</p>',
+    ],
+    [
+      'link text with raw markup unclosed textarea',
+      'x [<?><textarea 0=1 onclick=1> ?>](/u)<script>alert(1)</script>',
+      '<p>x <a href="/u"><?>&lt;textarea 0=1 onclick=1> ?></a>&lt;script&gt;alert(1)&lt;/script&gt;</p>',
+    ],
+    [
+      'table cell with raw markup unclosed textarea',
+      '| a | b |\n| - | - |\n| <?><textarea 0=1 onclick=1> ?> | <script>alert(1)</script> |',
+      '<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td><?>&lt;textarea 0=1 onclick=1> ?></td><td>&lt;script&gt;alert(1)&lt;/script&gt;</td></tr></tbody></table>',
+    ],
+    [
+      'same-paragraph svg opener before CDATA',
+      'x <?><svg 0=1 onclick=1> ?><![CDATA[<script>alert(1)</script>]]>',
+      '<p>x <?>&lt;svg 0=1 onclick=1> ?>&lt;![CDATA[&lt;script&gt;alert(1)&lt;/script&gt;]]&gt;</p>',
+    ],
+  ])('neutralizes trailing script across %s', (_label, md, expectedHtml) => {
+    expect(htmlCompiler(md)).toBe(expectedHtml)
+    assertNoScriptElement(reactCompiler(md))
+    assertNoScriptElement(solidCompiler(md))
+    assertNoScriptElement(vueCompiler(md))
+    assertNoScriptElement(nativeCompiler(md))
+  })
+
+  it('keeps Object.prototype property entity names as literal text across all 6 compilers', () => {
+    const md = '&constructor;&toString;&hasOwnProperty;'
+    expect(htmlCompiler(md)).toBe(
+      '<p>&amp;constructor;&amp;toString;&amp;hasOwnProperty;</p>'
+    )
+    expect(markdownCompiler(md)).toBe(
+      '&amp;constructor;&amp;toString;&amp;hasOwnProperty;'
+    )
+    expect(reactCompiler(md)).toBe(md)
+    expect(solidCompiler(md)).toBe(md)
+    expect(vueCompiler(md) as unknown).toBe(md)
+    expect(
+      (nativeCompiler(md) as { props: { children: string } }).props.children
+    ).toBe(md)
+  })
+
+  it('drops unsafe style containing fake comment inside quotes across all 6 compilers', () => {
+    const md = `<div style="a: '/*'; background: url(javascript:alert(1))">x</div>`
+    expect(htmlCompiler(md)).toBe('<div >x</div>')
+    expect(markdownCompiler(md)).toBe('<div >x</div>')
+    expect(treeProps(reactCompiler(md))).toEqual([])
+    expect(treeProps(solidCompiler(md))).toEqual([])
+    expect(treeProps(vueCompiler(md))).toEqual([['key', 0]])
+    expect(treeProps(nativeCompiler(md))).toEqual([
+      ['style', [{ fontSize: 16, lineHeight: 24 }, undefined]],
+    ])
   })
 })

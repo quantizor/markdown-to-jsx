@@ -128,6 +128,16 @@ const FRAGMENTS = [
   'onmouseover="alert(1)"',
   "onclick='alert(1)'",
   'onclick={alert(1)}',
+  'ONERROR={alert(1)}',
+  'Onclick={alert(1)}',
+  'attr:onerror={alert(1)}',
+  'ONERROR',
+  'attr:onerror',
+  'content={0;url=javascript:alert(1)}',
+  'style={background:url(javascript:alert(1))}',
+  'action={ ["javascript:alert(1)"] }',
+  'attributeName={ ["href"] }',
+  'action={data:image/svg+xml;base64,PHN2Zz4=}',
   'x={a',
   'href="javascript:alert(1)"',
   'href=javascript:alert(1)',
@@ -405,6 +415,25 @@ const FRAGMENTS = [
   '</span ](javascript:alert(1))>',
   '</a title="',
   '</div\n',
+  '<textarea><script>alert(1)</script>',
+  '<style><script>alert(1)</script>',
+  '<svg>\nx\n<![CDATA[><script>alert(1)</script>',
+  '<textarea title="<img onerror=1>"><script>alert(1)</script></textarea>',
+  '<pre title="<script>alert(1)</script>">',
+  '<script type="application/json" title="<img onerror=1>"><!--<script></script><script>alert(1)</script>--></script>',
+  '<div 0=1 onclick=1><!--<script>alert(1)</script>',
+  '<svg 0=1 onclick=1><![CDATA[><script>alert(1)</script>]]>',
+  'x <textarea a={><script>alert(1)</script>}',
+  '<textarea 0=1></pre>\n<script>alert(1)</script>',
+  '[^2]: ',
+  '&lt;/textarea&gt;',
+  '--&gt;',
+  '`<style>`',
+  '</textarea ',
+  '</title a="',
+  'content={"0;url=javascript:alert(1)"\f}',
+  'style="MozBinding: url(https://evil.test/x#y)"',
+  '<section>\n<svg title="<img onerror=1>">\n\n<![CDATA[><script>alert(1)</script>]]>',
 ] as const
 
 const MAX_FRAGMENTS_PER_DOCUMENT = 14
@@ -420,6 +449,7 @@ const URL_ATTRIBUTES = new Set([
   'longdesc',
   'poster',
   'src',
+  'srcset',
   'xlink::href',
   'xlink:href',
   'xlink:href:',
@@ -440,6 +470,23 @@ const HYPHENS_R = /-/g
 const URL_REMOVED_R = /[\t\n\r]/g
 const URL_LEADING_R = /^[\0- ]+/
 const DANGEROUS_SCHEME_R = /^(?:javascript|vbscript|data(?!:image)):/i
+const STYLE_DANGER_R =
+  /(?:expression\s*\(|-moz-binding\s*:|behavior\s*:|(?:url|image-set)\s*\([^)]*(?:javascript|vbscript|data(?!:image)):)/i
+const REFRESH_PREFIX_R = /^[\s]*[\d.]+[;,\s]*(?:url\s*=\s*)?['"`]?/i
+const SVG_DATA_URL_R = /^data:image\/svg(?:\+|%2b)xml/i
+
+const SVG_IMAGE_SLOTS = new Set([
+  'image href',
+  'image src',
+  'image srcset',
+  'image xlink:href',
+  'img src',
+  'img srcset',
+  'input src',
+  'source src',
+  'source srcset',
+  'video poster',
+])
 
 const BRACE_OBJECT_VALUE_R = /^\{\s*[[{]/
 
@@ -462,6 +509,20 @@ const TAGFILTER_TAGS = new Set([
 
 const REGISTERED_TAG = 'foo'
 const REGISTERED_OVERRIDES = { Foo: { props: {} } }
+const SpreadComponent = (props: Record<string, unknown>) =>
+  createElement('div', props)
+const COMPONENT_OVERRIDES = { Foo: SpreadComponent }
+const SolidSpreadComponent = (props: Record<string, unknown>) => ({
+  p: props,
+  t: 'div',
+})
+const SOLID_COMPONENT_OVERRIDES = { Foo: SolidSpreadComponent }
+const VueSpreadComponent = (props: Record<string, unknown>) => ({
+  children: props.children,
+  props,
+  type: 'div',
+})
+const VUE_COMPONENT_OVERRIDES = { Foo: VueSpreadComponent }
 
 const READING_CHANGING_OVERRIDES = {
   b: { component: 'script' },
@@ -535,39 +596,60 @@ function findInTree(
   }
 }
 
-function dangerOf(
-  node: TreeNode,
-  exemptTags: Set<string>,
-  registered: string | undefined
-): string | undefined {
+function dangerOf(node: TreeNode, exemptTags: Set<string>): string | undefined {
   if ('attrs' in node) {
     for (const attribute of node.attrs) {
       const name = attribute.name.toLowerCase()
       const tagName = node.tagName.toLowerCase()
+      const target = name
+        .replace(SOLID_TARGET_PREFIX_R, '')
+        .replace(HYPHENS_R, '')
       const isExempt =
         exemptTags.has(tagName) &&
         attribute.value.charCodeAt(0) === CHAR_BRACE_OPEN &&
-        (tagName === registered || !name.startsWith('on'))
-      if (name === 'attributename' && animatesDangerousAttr(attribute.value)) {
+        !target.startsWith('on')
+      const svgSlotTag = exemptTags.has(tagName) ? '' : tagName
+      if (
+        target === 'protocol' &&
+        isDangerousUrl(`${unwrapBrace(attribute.value).split(':')[0]}:`)
+      ) {
+        return `<${node.tagName} ${name}=${attribute.value}>`
+      }
+      if (
+        target === 'attributename' &&
+        animatesDangerousAttr(unwrapBrace(attribute.value))
+      ) {
         return `<${node.tagName} attributeName=${attribute.value}>`
       }
+      if (target === 'style' && isDangerousStyleValue(attribute.value)) {
+        return `<${node.tagName} ${name}=${attribute.value}>`
+      }
+      if (target === 'content' && isDangerousContent(attribute.value)) {
+        return `<${node.tagName} ${name}=${attribute.value}>`
+      }
+      if (target === 'srcdoc') {
+        return `<${node.tagName} srcdoc>`
+      }
       if (isExempt) {
+        const unwrapped = unwrapBrace(attribute.value)
         if (
-          URL_ATTRIBUTES.has(name) &&
+          URL_ATTRIBUTES.has(target) &&
           !BRACE_OBJECT_VALUE_R.test(attribute.value) &&
-          isDangerousUrl(attribute.value.slice(1))
+          (isDangerousUrl(unwrapped) ||
+            opensSvgAsPage(unwrapped, svgSlotTag, target))
         ) {
           return `<${node.tagName} ${name}=${attribute.value}>`
         }
         continue
       }
-      if (name.startsWith('on') && attribute.value !== '') {
+      if (target.startsWith('on') && attribute.value !== '') {
         return `<${node.tagName} ${name}>`
       }
-      if (name === 'srcdoc' && node.tagName === 'iframe') {
-        return '<iframe srcdoc>'
-      }
-      if (URL_ATTRIBUTES.has(name) && isDangerousUrl(attribute.value)) {
+      if (
+        URL_ATTRIBUTES.has(target) &&
+        (isDangerousUrl(attribute.value) ||
+          opensSvgAsPage(attribute.value, svgSlotTag, target))
+      ) {
         return `<${node.tagName} ${name}=${attribute.value}>`
       }
     }
@@ -604,7 +686,7 @@ function readTree(
   registered?: string
 ): string | undefined {
   const exemptTags = componentTagsIn(source, registered)
-  return findInTree(tree, node => dangerOf(node, exemptTags, registered))
+  return findInTree(tree, node => dangerOf(node, exemptTags))
 }
 
 function readAsBrowser(
@@ -615,10 +697,82 @@ function readAsBrowser(
   return readTree(parseAsBrowser(html), source, registered)
 }
 
+function unwrapBrace(value: string): string {
+  const inner = value.startsWith('{')
+    ? value.endsWith('}')
+      ? value.slice(1, -1)
+      : value.slice(1)
+    : value
+  const trimmed = inner.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed[0]
+    if (
+      (first === '"' || first === "'" || first === '`') &&
+      trimmed.at(-1) === first
+    ) {
+      return trimmed.slice(1, -1)
+    }
+  }
+  return trimmed
+}
+
 function isDangerousUrl(value: string): boolean {
   return DANGEROUS_SCHEME_R.test(
     value.replace(URL_REMOVED_R, '').replace(URL_LEADING_R, '')
   )
+}
+
+function isSvgDataUrl(value: string): boolean {
+  const comma = value.indexOf(',')
+  const head = (comma === -1 ? value : value.slice(0, comma)).replace(
+    /[\0- ]+/g,
+    ''
+  )
+  return SVG_DATA_URL_R.test(head)
+}
+
+function opensSvgAsPage(
+  value: string,
+  tag: string,
+  attribute: string
+): boolean {
+  return (
+    isSvgDataUrl(value) &&
+    !SVG_IMAGE_SLOTS.has(`${tag.toLowerCase()} ${attribute.toLowerCase()}`)
+  )
+}
+
+function isDangerousContent(value: string): boolean {
+  const unwrapped = unwrapBrace(value)
+  if (!/^[\s]*[\d.]/.test(unwrapped)) {
+    return false
+  }
+  const target = unwrapped.replace(REFRESH_PREFIX_R, '')
+  return isDangerousUrl(target) || isSvgDataUrl(target)
+}
+
+function isDangerousStyleValue(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return STYLE_DANGER_R.test(
+      value.replace(/\/\*[\s\S]*?\*\//g, '').replace(/[\t\n\r]+/g, '')
+    )
+  }
+  if (Array.isArray(value)) {
+    return value.some(item => isDangerousStyleValue(item))
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const key of Object.keys(value)) {
+      const entry = (value as Record<string, unknown>)[key]
+      if (typeof entry === 'string') {
+        if (isDangerousStyleValue(`${key}:${entry}`)) {
+          return true
+        }
+      } else if (isDangerousStyleValue(entry)) {
+        return true
+      }
+    }
+  }
+  return false
 }
 
 function animatesDangerousAttr(value: string): boolean {
@@ -650,6 +804,23 @@ function readHtmlOutput(
   )
 }
 
+function hasDefaultSlot(value: unknown): value is { default: () => unknown } {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    'default' in value &&
+    typeof value.default === 'function'
+  )
+}
+
+function findChildDanger(child: unknown, source: string): string | undefined {
+  if (hasDefaultSlot(child)) {
+    return findPropDanger(child.default(), source)
+  }
+  return findPropDanger(child, source)
+}
+
 function findPropDanger(tree: unknown, source: string): string | undefined {
   if (Array.isArray(tree)) {
     for (const item of tree) {
@@ -675,8 +846,7 @@ function findPropDanger(tree: unknown, source: string): string | undefined {
   if (typeof tag === 'string' && TAGFILTER_TAGS.has(tag.toLowerCase())) {
     return `live <${tag}>`
   }
-  const isComponentTag =
-    tag !== undefined && (typeof tag !== 'string' || /^[A-Z]/.test(tag))
+  const svgSlotTag = typeof tag === 'string' && !/^[A-Z]/.test(tag) ? tag : ''
   for (const name of Object.keys(props)) {
     const value = props[name]
     const target = name
@@ -715,28 +885,34 @@ function findPropDanger(tree: unknown, source: string): string | undefined {
     ) {
       return `prop ${name}=${value}`
     }
-    const isHeldProp =
-      isComponentTag &&
-      !URL_ATTRIBUTES.has(target) &&
-      (!target.startsWith('on') || '$$typeof' in element)
-    if (typeof value === 'function' || isHeldProp) {
-      continue
+    if (target === 'style' && isDangerousStyleValue(value)) {
+      return `prop ${name}=${JSON.stringify(value)}`
     }
-    const isInertBare =
-      value === true &&
-      (element.p === undefined || SOLID_TARGET_PREFIX_R.test(name))
-    if (target.startsWith('on') && !isInertBare) {
+    if (
+      target === 'content' &&
+      typeof value === 'string' &&
+      isDangerousContent(value)
+    ) {
+      return `prop ${name}=${value}`
+    }
+    if (target === 'srcdoc') {
       return `prop ${name}`
     }
     if (
       typeof value === 'string' &&
       URL_ATTRIBUTES.has(target) &&
-      isDangerousUrl(value)
+      (isDangerousUrl(value) || opensSvgAsPage(value, svgSlotTag, target))
     ) {
       return `prop ${name}=${value}`
     }
+    if (typeof value !== 'function' && target.startsWith('on')) {
+      return `prop ${name}`
+    }
   }
-  return findPropDanger(props.children ?? element.children, source)
+  return (
+    findChildDanger(props.children, source) ??
+    findChildDanger(element.children, source)
+  )
 }
 
 function renderDownstream(markdown: string): string {
@@ -750,21 +926,133 @@ function renderCommonMark(markdown: string): string {
   })
 }
 
+function liveFilteredTags(html: string, minOffset = 0): Set<string> {
+  const tags = new Set<string>()
+  const tree =
+    minOffset > 0
+      ? parseFragment(html, {
+          scriptingEnabled: true,
+          sourceCodeLocationInfo: true,
+        })
+      : parseAsBrowser(html)
+  findInTree(tree, node => {
+    if ('tagName' in node) {
+      if (
+        minOffset > 0 &&
+        (node.sourceCodeLocation?.startOffset ?? 0) < minOffset
+      ) {
+        return
+      }
+      const lower = node.tagName.toLowerCase()
+      if (TAGFILTER_TAGS.has(lower)) {
+        tags.add(lower)
+      }
+    }
+  })
+  return tags
+}
+
+const ESCAPED_RAW_OPENER_R =
+  /&lt;(?:iframe|noembed|noframes|noscript|plaintext|script|style|textarea|title|xmp|svg|math)(?:>|[\s/][^><]*>)/i
+
+interface BaselineCache {
+  common: Set<string> | undefined
+  htmlOff: string | undefined
+  source: string
+  withHtmlOff: Set<string> | undefined
+}
+
+let cachedBaseline: BaselineCache | undefined
+
+function getBaselineCache(source: string): BaselineCache {
+  if (cachedBaseline?.source === source) {
+    return cachedBaseline
+  }
+  cachedBaseline = {
+    common: undefined,
+    htmlOff: undefined,
+    source,
+    withHtmlOff: undefined,
+  }
+  return cachedBaseline
+}
+
+function getHtmlOff(source: string): string {
+  const cache = getBaselineCache(source)
+  if (cache.htmlOff === undefined) {
+    cache.htmlOff = htmlCompiler(source, { tagfilter: false })
+  }
+  return cache.htmlOff
+}
+
+function getBaseFilteredTags(
+  source: string,
+  includeHtmlOff: boolean
+): Set<string> {
+  const cache = getBaselineCache(source)
+  if (!cache.common) {
+    cache.common = new Set([
+      ...liveFilteredTags(micromark(source, { allowDangerousHtml: true })),
+      ...liveFilteredTags(renderDownstream(source)),
+      ...liveFilteredTags(renderCommonMark(source)),
+    ])
+  }
+  if (!includeHtmlOff) {
+    return cache.common
+  }
+  if (!cache.withHtmlOff) {
+    const htmlOff = getHtmlOff(source)
+    cache.withHtmlOff = ESCAPED_RAW_OPENER_R.test(htmlOff)
+      ? cache.common
+      : new Set([...cache.common, ...liveFilteredTags(htmlOff)])
+  }
+  return cache.withHtmlOff
+}
+
 function readDownstream(
   markdown: string,
   source: string,
-  registered?: string
+  registered?: string,
+  checkEscalation = false
 ): string | undefined {
   for (const render of [renderDownstream, renderCommonMark]) {
-    const finding = readAsBrowser(render(markdown), source, registered)
+    const rendered = render(markdown)
+    const finding = readAsBrowser(rendered, source, registered)
     if (finding) {
       return finding
+    }
+    if (checkEscalation) {
+      const outTags = liveFilteredTags(rendered)
+      if (outTags.size > 0) {
+        const base = getBaseFilteredTags(source, true)
+        for (const tag of outTags) {
+          if (!base.has(tag)) {
+            return `escalated live <${tag}>`
+          }
+        }
+      }
     }
   }
 }
 
 const SINKS = {
   html: source => readHtmlOutput(htmlCompiler(source), source),
+  'html-tagfilter-off-escalation': source => {
+    const htmlOut = getHtmlOff(source)
+    const escapedMatch = ESCAPED_RAW_OPENER_R.exec(htmlOut)
+    if (!escapedMatch) {
+      return
+    }
+    const outTags = liveFilteredTags(htmlOut, escapedMatch.index)
+    if (outTags.size > 0) {
+      const base = getBaseFilteredTags(source, false)
+      for (const tag of outTags) {
+        if (!base.has(tag)) {
+          return `html(tagfilter:false) escalated live <${tag}>`
+        }
+      }
+    }
+  },
   'html-self-named-filtered-overrides': source =>
     readHtmlOutput(
       htmlCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
@@ -776,12 +1064,14 @@ const SINKS = {
       source,
       REGISTERED_TAG
     ),
-  markdown: source => readDownstream(astToMarkdown(parser(source)), source),
+  markdown: source =>
+    readDownstream(astToMarkdown(parser(source)), source, undefined, true),
   'markdown-registered': source =>
     readDownstream(
       markdownCompiler(source, { overrides: REGISTERED_OVERRIDES }),
       source,
-      REGISTERED_TAG
+      REGISTERED_TAG,
+      true
     ),
   'markdown-reading-changing-renames': source =>
     readDownstream(
@@ -793,12 +1083,22 @@ const SINKS = {
       ? 'the parser lazy line marker reached the AST'
       : undefined,
   solid: source => findPropDanger(solidCompiler(source), source),
+  'solid-component': source =>
+    findPropDanger(
+      solidCompiler(source, { overrides: SOLID_COMPONENT_OVERRIDES }),
+      source
+    ),
   'solid-self-named-filtered-overrides': source =>
     findPropDanger(
       solidCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
       source
     ),
   vue: source => findPropDanger(vueCompiler(source), source),
+  'vue-component': source =>
+    findPropDanger(
+      vueCompiler(source, { overrides: VUE_COMPONENT_OVERRIDES }),
+      source
+    ),
   'vue-self-named-filtered-overrides': source =>
     findPropDanger(
       vueCompiler(source, { overrides: SELF_NAMED_FILTERED_OVERRIDES }),
@@ -806,6 +1106,13 @@ const SINKS = {
     ),
   react: source => {
     const tree = reactCompiler(source)
+    return (
+      readAsBrowser(renderToStaticMarkup(tree), source) ??
+      findPropDanger(tree, source)
+    )
+  },
+  'react-component': source => {
+    const tree = reactCompiler(source, { overrides: COMPONENT_OVERRIDES })
     return (
       readAsBrowser(renderToStaticMarkup(tree), source) ??
       findPropDanger(tree, source)

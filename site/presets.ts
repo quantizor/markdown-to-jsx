@@ -5,36 +5,33 @@ export interface Preset {
   load: (lang: string) => Promise<string>
 }
 
+const LOCALIZED_MARKDOWN = import.meta.glob<string>('../lib/src/i18n/*/*.md', {
+  import: 'default',
+  query: '?raw',
+})
+
+export async function loadLocalizedMarkdown(
+  lang: string,
+  file: 'README.md' | 'default-template.md' | 'gfm-spec.md' | 'markdown-spec.md'
+): Promise<string> {
+  const loader =
+    LOCALIZED_MARKDOWN[`../lib/src/i18n/${lang}/${file}`] ??
+    LOCALIZED_MARKDOWN[`../lib/src/i18n/en/${file}`]
+  return loader()
+}
+
 export const presets: Preset[] = [
   {
     id: 'gfm',
     nameKey: 'presetGfmName',
     descriptionKey: 'presetGfmDesc',
-    load: async (lang: string) => {
-      try {
-        const module = await import(`../lib/src/i18n/${lang}/gfm-spec.md?raw`)
-        return module.default
-      } catch {
-        const fallback = await import('../lib/src/i18n/en/gfm-spec.md?raw')
-        return fallback.default
-      }
-    },
+    load: (lang: string) => loadLocalizedMarkdown(lang, 'gfm-spec.md'),
   },
   {
     id: 'markdown',
     nameKey: 'presetMarkdownName',
     descriptionKey: 'presetMarkdownDesc',
-    load: async (lang: string) => {
-      try {
-        const module = await import(
-          `../lib/src/i18n/${lang}/markdown-spec.md?raw`
-        )
-        return module.default
-      } catch {
-        const fallback = await import('../lib/src/i18n/en/markdown-spec.md?raw')
-        return fallback.default
-      }
-    },
+    load: (lang: string) => loadLocalizedMarkdown(lang, 'markdown-spec.md'),
   },
 ]
 
