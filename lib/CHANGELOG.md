@@ -1,5 +1,25 @@
 # markdown-to-jsx
 
+## 9.12.2
+
+### Patch Changes
+
+- 396b284: Security: event handler attributes passed to custom component overrides (including expression and bare boolean forms such as `<MyButton onClick={fn} />` or `<MyButton onClick />`) are now dropped before rendering in every output, including React, React Native, and Solid. Before, those outputs passed the handler to the component as a string prop, which could run if the component spread its props onto a DOM element. Unsafe `style`, `<meta>` refresh `content`, URL-array props, and `data:image/svg+xml` URLs on overridden or renamed image tags are now dropped too. Real function handlers produced when opting into `evalUnserializableExpressions` still reach your component, and `renderRule` and `parser()` still receive the attribute. If you render markdown from people you don't fully trust, please upgrade.
+
+  Thanks Neungburut Srirod for the report!
+
+- 396b284: Fixes for entity decoding, framework providers, React re-renders, and HTML wrapper props:
+
+  - HTML entity decoding no longer resolves `Object.prototype` names such as `&constructor;` or `&toString;` to native functions.
+  - Vue `MarkdownProvider` and `Markdown` now use `defineComponent` with `setup()` so provided options and default slots work without warnings.
+  - Solid `MarkdownProvider` and `Markdown` now propagate context lazily and preserve reactive signal updates.
+  - React no longer duplicates alert blockquote headers when rendering the same parsed AST more than once.
+  - HTML `wrapperProps` now drops event handler strings and preserves boolean attributes (`hidden: false` is omitted instead of rendering `hidden="false"`).
+
+- 396b284: Security: escaping an unsafe or unclosed raw HTML opening tag (such as `<textarea>`, `<style>`, `<script>`, or `<svg>` with CDATA) in markdown output or in HTML output with `tagfilter` turned off now neutralizes the inner markup as well, so nested tags are no longer left live when passed to a browser or another markdown library. If you render markdown from people you don't fully trust, please upgrade.
+
+  Thanks Neungburut Srirod for the report!
+
 ## 9.12.1
 
 ### Patch Changes
