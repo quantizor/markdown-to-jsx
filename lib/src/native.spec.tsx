@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { ImageProps, TextProps, ViewProps } from 'react-native'
 import { Image, Pressable, Text, View } from 'react-native'
 import { $ } from './constants.ts'
+import { compiler as normalizeMarkdown } from './markdown.ts'
 import Markdown, {
   astToNative,
   compiler,
@@ -1016,6 +1017,12 @@ describe('AST node rendering', () => {
     ],
   ])('ends or extends a container for the lazy line of %j as %j', (input, expected) => {
     expect(serialize(compiler(input))).toBe(expected)
+  })
+
+  it('keeps adjacent lists distinct after Markdown serialization', () => {
+    expect(serialize(compiler(normalizeMarkdown('- a\n\n* b')))).toBe(
+      '<View><View><View><Text>• </Text><View><Text>a</Text></View></View></View><View><View><Text>• </Text><View><Text>b</Text></View></View></View></View>'
+    )
   })
 
   it('should render ordered list as View with Text bullets', () => {

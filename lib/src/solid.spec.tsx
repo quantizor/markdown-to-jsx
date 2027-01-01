@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { createRoot, createSignal, type JSX } from 'solid-js'
 import { $ } from './constants.ts'
+import { compiler as normalizeMarkdown } from './markdown.ts'
 import {
   astToJSX,
   compiler,
@@ -2096,6 +2097,12 @@ describe('textFormatted children', () => {
 })
 
 describe('list item content handling', () => {
+  it('keeps adjacent lists distinct after Markdown serialization', () => {
+    expect(serialize(compiler(normalizeMarkdown('- a\n\n* b')))).toBe(
+      '<div><ul><li>a</li></ul><ul><li>b</li></ul></div>'
+    )
+  })
+
   it('should handle list items with array content', () => {
     const result = compiler('- Item with **bold** text')
     const text = extractTextContent(result)

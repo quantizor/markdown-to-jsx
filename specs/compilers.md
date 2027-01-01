@@ -303,7 +303,7 @@ When `compileTextFormatted` writes a node, it writes:
 ### Blocks
 
 - `compileBlockQuote` renders children, then prefixes each line with `> ` (a bare `>` on blank lines); an alert writes its `> [!ALERT]` line first.
-- `isLooseList`: a list whose items kept paragraph wrappers is loose and separates items with a blank line. Ordered lists number from `start` (default 1) and indent continuation by the marker width; unordered lists use `- ` and a two-space indent.
+- `isLooseList`: a list whose items kept paragraph wrappers is loose and separates items with a blank line. Ordered lists number from `start` (default 1) and indent continuation by the marker width; unordered lists use a two-space indent. Consecutive sibling lists of the same kind alternate the marker (`.` and `)` or `-` and `+`) so the parser does not fuse them. Each block sibling sequence starts with the default marker, including inside a list item or quote.
 - `compileListItemChildren`: two block siblings get a blank line, an inline and block boundary one line break, inline runs stay joined; a block after raw HTML (a node whose output starts with `<`) gets a blank line.
 - `compileTable` always writes outer pipes (one column would otherwise re-parse as a setext heading) and escapes only a bare pipe, keeping an escape pair whole (`CELL_ESCAPE_PAIR_OR_PIPE_R`). The separator row is `:---`, `---:`, `:---:`, or `---`; the column count is `align.length` when present, else the header length.
 
