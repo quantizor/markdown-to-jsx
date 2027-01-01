@@ -4841,16 +4841,45 @@ function nextType1At(s: string, from: number, isClose: boolean): number {
   if (cFrom !== -1 && from >= cFrom && from <= cAt) {
     return cAt
   }
-  var prefix = isClose ? '</' : '<'
   var found = s.length
-  for (
-    var at = s.indexOf(prefix, from);
-    at !== -1;
-    at = s.indexOf(prefix, at + 1)
-  ) {
-    if (matchType1At(s, at, isClose)) {
-      found = at
-      break
+  if (isClose) {
+    for (
+      var at = s.indexOf('</', from);
+      at !== -1;
+      at = s.indexOf('</', at + 1)
+    ) {
+      if (matchType1At(s, at, true)) {
+        found = at
+        break
+      }
+    }
+  } else {
+    for (
+      var pos = from,
+        at = s.indexOf('<', from),
+        onLineStart = from === 0 || s.charCodeAt(from - 1) === $.CHAR_NEWLINE;
+      at !== -1 && pos < s.length;
+    ) {
+      var fenceEnd = onLineStart ? skipFencedCodeAt(s, pos, s.length) : -1
+      if (fenceEnd !== -1) {
+        pos = fenceEnd
+        if (at < pos) {
+          at = s.indexOf('<', pos)
+        }
+        continue
+      }
+      var nl = s.indexOf('\n', pos)
+      var lineBound = nl === -1 ? s.length : nl + 1
+      while (at !== -1 && at < lineBound) {
+        if (matchType1At(s, at, false)) {
+          found = at
+          at = -1
+          break
+        }
+        at = s.indexOf('<', at + 1)
+      }
+      pos = lineBound
+      onLineStart = true
     }
   }
   if (isClose) {

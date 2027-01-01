@@ -479,6 +479,35 @@ describe('a brace array on a component-like tag', () => {
   })
 })
 
+describe('a fenced code block with a raw-text tag inside an HTML block', () => {
+  const md = '<details>\n\n```js\n<script>x</script>\n```\n\n</details>'
+
+  it('keeps the fenced code block inside details in html and markdown outputs', () => {
+    expect(htmlCompiler(md)).toBe(
+      '<details><pre><code class="language-js">&lt;script&gt;x&lt;/script&gt;</code></pre></details>'
+    )
+    expect(markdownCompiler(md)).toBe(md)
+  })
+
+  it.each([
+    ['react', reactCompiler],
+    ['solid', solidCompiler],
+    ['vue', vueCompiler],
+  ] as const)('keeps the fenced code block inside details in %s output', (_name, compile) => {
+    expect(elementTypes(compile(md))).toEqual(['details', 'pre', 'code'])
+  })
+
+  it('keeps the fenced code block inside details in native output', () => {
+    const plain = '<details>\n\n```js\nconst x = 1;\n```\n\n</details>'
+    expect(dumpJsx(nativeCompiler(md))).toBe(
+      dumpJsx(nativeCompiler(plain)).replace(
+        'const x = 1;',
+        '<script>x</script>'
+      )
+    )
+  })
+})
+
 describe('security sink parity', () => {
   for (const c of CASES) {
     it(`html: ${c.id}`, () => {
