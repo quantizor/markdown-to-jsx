@@ -7,6 +7,7 @@ import * as React from 'react'
 import { renderToStaticMarkup, renderToString } from 'react-dom/server'
 import theredoc from 'theredoc'
 import { $ } from './constants.ts'
+import { compiler as normalizeMarkdown } from './markdown.ts'
 import Markdown, {
   astToJSX,
   compiler,
@@ -49,6 +50,12 @@ it('should throw, and fail type-checking, if not passed a string (first arg)', (
   expect(() => compiler(null)).toThrow()
   // @ts-expect-error -- negative-behavior test: non-string input must throw
   expect(() => compiler(true)).toThrow()
+})
+
+it('keeps adjacent lists distinct after Markdown serialization', () => {
+  expect(renderToStaticMarkup(compiler(normalizeMarkdown('- a\n\n* b')))).toBe(
+    '<div><ul><li>a</li></ul><ul><li>b</li></ul></div>'
+  )
 })
 
 it('should handle a basic string', () => {

@@ -6,7 +6,6 @@ Open work and known issues for markdown-to-jsx. Remove an entry as the final ste
 
 The markdown output compiler is guarded construct by construct by the "HTML equivalence corpus" round-trip harness in lib/src/markdown.spec.ts. These cases remain:
 
-- Two adjacent lists of the same kind re-parse as one list. The source can only separate them by a marker change (`- a` then `* b`, or `1.` then `2)`), but compileUnorderedList always writes `-` and compileOrderedList `.`, so the blank line between them joins them into one loose list. Fixing it means alternating the marker when a list follows a list of the same kind.
 - Under `breaks: true` the markdown compiler writes a raw HTML block and a footnote body as written, so their soft line breaks stay soft and render as spaces when the output is parsed again without `breaks` (`<div>\n\na\nb\n\n</div>`), while every other construct writes them as `  \n`.
 - A code block written through the `<pre><code>` fallback (a body compileCodeBlock judges unsafe as raw text) re-parses as a raw HTML block, not a code block: its text holds entities such as `&#42;` and a newline before `</code>`, so gfm-spec.md does not round-trip.
 

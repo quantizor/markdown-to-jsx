@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { createSSRApp, defineComponent, h, type Slots, type VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { $ } from './constants.ts'
+import { compiler as normalizeMarkdown } from './markdown.ts'
 import { escapeText, quotesDeep, storedAST, treeProps } from './test-tree.ts'
 import type { MarkdownToJSX } from './types.ts'
 import Markdown, {
@@ -1007,6 +1008,12 @@ describe('GFM task lists', () => {
     expect(getVNodeType(checkbox)).toBe('input')
     expect(getProp(checkbox, 'type')).toBe('checkbox')
     expect(getProp(checkbox, 'checked')).toBe(true)
+  })
+
+  it('keeps adjacent lists distinct after Markdown serialization', () => {
+    expect(serialize(compiler(normalizeMarkdown('- a\n\n* b')))).toBe(
+      '<div><ul><li>a</li></ul><ul><li>b</li></ul></div>'
+    )
   })
 
   it('keeps a marker as text unless whitespace and content follow it', () => {

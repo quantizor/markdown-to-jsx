@@ -186,7 +186,10 @@ function writeMarkdown(
     }
   }
 
-  function renderNodeDefault(node: MarkdownToJSX.ASTNode): string {
+  function renderNodeDefault(
+    node: MarkdownToJSX.ASTNode,
+    listMarker: string
+  ): string {
     if (
       node.type === RuleType.ref ||
       node.type === RuleType.footnote ||
@@ -195,14 +198,15 @@ function writeMarkdown(
     ) {
       return ''
     }
-    return compileNode(node, state)
+    return compileNode(node, state, listMarker)
   }
 
   var depth = 0
 
   function nestedStatefulRender(
     node: MarkdownToJSX.ASTNode,
-    stateWithKey: MarkdownToJSX.State = _emptyState
+    stateWithKey: MarkdownToJSX.State = _emptyState,
+    listMarker = ''
   ): string {
     if (depth >= $.MAX_RENDER_DEPTH) {
       return 'text' in node && node.text
@@ -213,12 +217,12 @@ function writeMarkdown(
     depth++
     var out = options?.renderRule
       ? options.renderRule(
-          () => renderNodeDefault(node),
+          () => renderNodeDefault(node, listMarker),
           node,
           renderChildren,
           stateWithKey
         )
-      : renderNodeDefault(node)
+      : renderNodeDefault(node, listMarker)
     depth--
     return out
   }
@@ -249,6 +253,7 @@ function writeMarkdown(
   var hasFrontmatter = false
   var bodyContent = ''
   var hasBody = false
+  var listMarker = ''
   for (var ni = 0; ni < nonRefCollectionNodes.length; ni++) {
     var n = nonRefCollectionNodes[ni]
     if (n.type === RuleType.frontmatter && ni === 0) {
@@ -258,7 +263,12 @@ function writeMarkdown(
       if (hasBody) {
         bodyContent += '\n\n'
       }
-      bodyContent += nestedStatefulRender(n, { key: keyOffset++, refs })
+      listMarker = nextListMarker(n.type, listMarker)
+      bodyContent += nestedStatefulRender(
+        n,
+        { key: keyOffset++, refs },
+        listMarker
+      )
       hasBody = true
     }
   }
@@ -369,7 +379,8 @@ interface CompilerState {
   references: Map<string, { url: string; title?: string }>
   renderChild: (
     node: MarkdownToJSX.ASTNode,
-    stateWithKey?: MarkdownToJSX.State
+    stateWithKey?: MarkdownToJSX.State,
+    listMarker?: string
   ) => string
   sawUnclosedRaw?: boolean
   underscorePlans: WeakMap<MarkdownToJSX.ASTNode[], Uint8Array>
@@ -377,7 +388,8 @@ interface CompilerState {
 
 function compileNode(
   node: MarkdownToJSX.ASTNode,
-  state: CompilerState
+  state: CompilerState,
+  listMarker: string
 ): string {
   switch (node.type) {
     case RuleType.text:
@@ -411,10 +423,10 @@ function compileNode(
       return compileImage(node, state)
 
     case RuleType.orderedList:
-      return compileOrderedList(node, state)
+      return compileOrderedList(node, state, listMarker || '.')
 
     case RuleType.unorderedList:
-      return compileUnorderedList(node, state)
+      return compileUnorderedList(node, state, listMarker || '-')
 
     case RuleType.blockQuote:
       return compileBlockQuote(node, state)
@@ -873,7 +885,8 @@ function completeNumericReference(
 function compileInlineChild(
   children: MarkdownToJSX.ASTNode[],
   i: number,
-  state: CompilerState
+  state: CompilerState,
+  listMarker = ''
 ): string {
   var node = children[i]
   if (node.type === RuleType.text) {
@@ -888,7 +901,7 @@ function compileInlineChild(
   var rendered = underscoreAdjacentEmphasis(
     children,
     i,
-    state.renderChild(node, _emptyState),
+    state.renderChild(node, _emptyState, listMarker),
     state
   )
   if (
@@ -2239,6 +2252,7 @@ function compileListItemChildren(
 ): string {
   var content = ''
   var sawRawHtml = false
+  var listMarker = ''
   for (var i = 0; i < item.length; i++) {
     var type = item[i].type
     if (i > 0) {
@@ -2277,7 +2291,8 @@ function compileListItemChildren(
       type === RuleType.htmlBlock ||
       type === RuleType.htmlSelfClosing ||
       type === RuleType.htmlComment
-    var written = compileInlineChild(item, i, state)
+    listMarker = nextListMarker(type, listMarker)
+    var written = compileInlineChild(item, i, state, listMarker)
     var opensTag =
       (type === RuleType.htmlBlock || type === RuleType.htmlSelfClosing) &&
       written.charCodeAt(0) === $.CHAR_LT
@@ -2323,9 +2338,23 @@ function isLooseList(items: MarkdownToJSX.ASTNode[][]): boolean {
   return false
 }
 
+function nextListMarker(
+  type: MarkdownToJSX.ASTNode['type'],
+  previous: string
+): string {
+  if (type === RuleType.orderedList) {
+    return previous === '.' ? ')' : '.'
+  }
+  if (type === RuleType.unorderedList) {
+    return previous === '-' ? '+' : '-'
+  }
+  return ''
+}
+
 function compileOrderedList(
   node: MarkdownToJSX.OrderedListNode,
-  state: CompilerState
+  state: CompilerState,
+  delimiter: string
 ): string {
   var start = node.start || 1
   var separator = isLooseList(node.items) ? '\n\n' : '\n'
@@ -2335,7 +2364,7 @@ function compileOrderedList(
     if (oi > 0) {
       out += separator
     }
-    var marker = `${start + oi}. `
+    var marker = `${start + oi}${delimiter} `
     out += marker + itemContent.replace(/\n/g, `\n${' '.repeat(marker.length)}`)
   }
   return out
@@ -2343,7 +2372,8 @@ function compileOrderedList(
 
 function compileUnorderedList(
   node: MarkdownToJSX.UnorderedListNode,
-  state: CompilerState
+  state: CompilerState,
+  delimiter: string
 ): string {
   var separator = isLooseList(node.items) ? '\n\n' : '\n'
   var out = ''
@@ -2352,7 +2382,7 @@ function compileUnorderedList(
     if (ui > 0) {
       out += separator
     }
-    out += `- ${uContent.replace(/\n/g, '\n  ')}`
+    out += `${delimiter} ${uContent.replace(/\n/g, '\n  ')}`
   }
   return out
 }
@@ -2365,11 +2395,13 @@ function compileBlockQuote(
     state.hiddenCloser = null
   }
   var rendered = ''
+  var listMarker = ''
   for (var qi = 0; qi < node.children.length; qi++) {
     if (qi > 0) {
       rendered += '\n\n'
     }
-    rendered += state.renderChild(node.children[qi], _emptyState)
+    listMarker = nextListMarker(node.children[qi].type, listMarker)
+    rendered += state.renderChild(node.children[qi], _emptyState, listMarker)
   }
   var out = node.alert ? `> [!${node.alert}]` : ''
   var segStart = 0
@@ -2511,9 +2543,15 @@ function compileHtmlBlock(
   }
 
   const openTag = screenRawLinks(`<${tag}${attrs}>`, state)
+  var listMarker = ''
   const content =
     node.children && node.children.length > 0
-      ? `\n${node.children.map(child => state.renderChild(child, _emptyState)).join('\n')}\n`
+      ? `\n${node.children
+          .map(child => {
+            listMarker = nextListMarker(child.type, listMarker)
+            return state.renderChild(child, _emptyState, listMarker)
+          })
+          .join('\n')}\n`
       : attrText === undefined || isVoid
         ? ''
         : compileElementText(attrText)

@@ -1523,6 +1523,24 @@ More text`
         expectRoundTrip('- [ ] todo\n- [x] done')
       })
 
+      it('keeps adjacent lists distinct through Markdown round trips', () => {
+        expectRoundTrip('- a\n\n* b')
+        expectRoundTrip('1. a\n\n2) b')
+        expectRoundTrip('- a\n\n+ b\n\n* c\n\n- d')
+        expectRoundTrip('> - a\n>\n> * b')
+        expectRoundTrip('- parent\n  - a\n\n  * b')
+        expectRoundTrip('> 1. a\n>\n> 2) b')
+        expectRoundTrip('- parent\n  1. a\n\n  2) b')
+        expectRoundTrip('-\n\n+\n\n1.')
+        expectRoundTrip('- a\n\nparagraph\n\n* b')
+        expect(compiler('- a\n\nparagraph\n\n* b')).toBe(
+          '- a\n\nparagraph\n\n- b'
+        )
+        expect(compiler('1. a\n\n2) b\n3) c\n\n4. d')).toBe(
+          '1. a\n\n2) b\n3) c\n\n4. d'
+        )
+      })
+
       it('keeps a task marker as text unless whitespace and content follow it', () => {
         expect(compiler('- [x]foo\n- [ ] \n- [x] baz')).toBe(
           '- \\[x\\]foo\n- \\[ \\]\n- [x] baz'

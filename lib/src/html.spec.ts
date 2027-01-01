@@ -2,11 +2,18 @@ import { describe, expect, it } from 'bun:test'
 
 import { $ } from './constants.ts'
 import { astToHTML, compiler, RuleType } from './html.ts'
+import { compiler as normalizeMarkdown } from './markdown.ts'
 import { parser } from './parse.ts'
 import { quotesDeep, storedAST } from './test-tree.ts'
 import type { MarkdownToJSX } from './types.ts'
 
 describe('html compiler', () => {
+  it('keeps adjacent lists distinct after Markdown serialization', () => {
+    expect(compiler(normalizeMarkdown('- a\n\n* b'))).toBe(
+      '<div><ul><li>a</li></ul><ul><li>b</li></ul></div>'
+    )
+  })
+
   it('breaks: true renders every soft line break as a hard break, outside raw inline HTML', () => {
     expect(
       compiler('a\nb\n\n> c\n> d\n\n- e\n  f\n\ng <span>h\ni</span>', {
